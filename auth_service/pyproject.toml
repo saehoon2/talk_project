@@ -1,0 +1,21 @@
+[project]
+name = "auth-service"
+version = "0.1.0"
+description = "로그인과 RS256 토큰 발급"
+requires-python = ">=3.14"
+dependencies = [
+    "shared",
+    "fastapi>=0.120",
+    "uvicorn>=0.38",
+]
+
+[tool.uv.sources]
+shared = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.9,<0.14"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "auth_service"
+module-root = ""
