@@ -2,7 +2,20 @@
 
 import pytest
 from auth_service.api import create_app
+from auth_service.keys import generate_key_pair
 from fastapi.testclient import TestClient
+
+KEYS = generate_key_pair()  # 키 만들기는 느리므로 테스트 전체에서 한 번만
+
+
+@pytest.fixture
+def private_key() -> bytes:
+    return KEYS[0]
+
+
+@pytest.fixture
+def public_key() -> bytes:
+    return KEYS[1]
 
 
 @pytest.fixture
