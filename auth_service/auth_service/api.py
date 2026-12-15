@@ -1,13 +1,49 @@
-"""인증 서버의 HTTP 창구. 지금은 '살아 있니?'에 답하는 길 하나만 있다."""
+"""인증 서버의 HTTP 창구. 요청을 받아 서비스에 넘기고, 결과를 HTTP 응답으로 바꾼다."""
 
-from fastapi import FastAPI
+from typing import Annotated
+
+from fastapi import Depends, FastAPI, HTTPException, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from shared.auth_api import LoginRequest, MeResponse, TokenResponse
+from shared.claims import TokenClaims
+
+from auth_service.service import AuthService, LoginFailedError, UnknownUserError
+from auth_service.tokens import InvalidTokenError, verify_access_token
+
+bearer = HTTPBearer(auto_error=False)
 
 
-def create_app() -> FastAPI:
+def create_app(service: AuthService, public_key_pem: bytes) -> FastAPI:
     app = FastAPI(title="하네스톡 인증 서버")
+
+    def current_claims(
+        cred: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
+    ) -> TokenClaims:
+        if cred is None:
+            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "토큰이 필요합니다")
+        try:
+            return verify_access_token(cred.credentials, public_key_pem)
+        except InvalidTokenError as exc:
+            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "토큰이 올바르지 않습니다") from exc
 
     @app.get("/health")
     def health() -> dict[str, str]:
         return {"status": "ok", "service": "auth"}
+
+    @app.post("/auth/login")
+    def login(body: LoginRequest) -> TokenResponse:
+        try:
+            return service.login(body.username, body.password)
+        except LoginFailedError as exc:
+            raise HTTPException(
+                status.HTTP_401_UNAUTHORIZED, "아이디 또는 비밀번호가 올바르지 않습니다"
+            ) from exc
+
+    @app.get("/auth/me")
+    def me(claims: Annotated[TokenClaims, Depends(current_claims)]) -> MeResponse:
+        try:
+            return service.profile(claims.sub)
+        except UnknownUserError as exc:
+            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "없는 사용자입니다") from exc
 
     return app

@@ -2,7 +2,10 @@
 
 import pytest
 from auth_service.api import create_app
+from auth_service.demo_users import seed_demo_users
 from auth_service.keys import generate_key_pair
+from auth_service.service import AuthService
+from auth_service.users import MemoryUserRepository
 from fastapi.testclient import TestClient
 
 KEYS = generate_key_pair()  # 키 만들기는 느리므로 테스트 전체에서 한 번만
@@ -19,6 +22,18 @@ def public_key() -> bytes:
 
 
 @pytest.fixture
-def auth_http() -> TestClient:
+def users() -> MemoryUserRepository:
+    repo = MemoryUserRepository()
+    seed_demo_users(repo)
+    return repo
+
+
+@pytest.fixture
+def service(users: MemoryUserRepository, private_key: bytes) -> AuthService:
+    return AuthService(users, private_key)
+
+
+@pytest.fixture
+def auth_http(service: AuthService, public_key: bytes) -> TestClient:
     """네트워크 없이 인증 서버 앱에 직접 요청을 보내는 테스트용 클라이언트."""
-    return TestClient(create_app())
+    return TestClient(create_app(service, public_key))
