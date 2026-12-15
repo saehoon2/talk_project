@@ -1,0 +1,17 @@
+[project]
+name = "message-server"
+version = "0.1.0"
+description = "사람 사이의 메시지를 실시간으로 전달 (2권에서 WebSocket 추가)"
+requires-python = ">=3.14"
+dependencies = ["shared", "fastapi>=0.120", "uvicorn>=0.38", "pyjwt[crypto]>=2.10"]
+
+[tool.uv.sources]
+shared = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.9,<0.14"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "message_server"
+module-root = ""
