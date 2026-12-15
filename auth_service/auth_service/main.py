@@ -10,15 +10,21 @@ from fastapi import FastAPI
 
 from auth_service.api import create_app
 from auth_service.demo_users import seed_demo_users
+from auth_service.pg_users import PostgresUserRepository
 from auth_service.service import AuthService
-from auth_service.users import MemoryUserRepository
+from auth_service.users import MemoryUserRepository, UserRepository
 
 
 def build_app() -> FastAPI:
     private_key = Path(os.environ.get("HTK_PRIVATE_KEY", ".keys/private.pem")).read_bytes()
     public_key = Path(os.environ.get("HTK_PUBLIC_KEY", ".keys/public.pem")).read_bytes()
 
-    users = MemoryUserRepository()
-    seed_demo_users(users)  # 메모리 저장소는 켤 때마다 비어 있으므로 연습용 계정을 넣는다
+    dsn = os.environ.get("HTK_AUTH_DSN")  # 있으면 PostgreSQL, 없으면 메모리
+    users: UserRepository
+    if dsn:
+        users = PostgresUserRepository(dsn)
+    else:
+        users = MemoryUserRepository()
+        seed_demo_users(users)
 
     return create_app(AuthService(users, private_key), public_key)

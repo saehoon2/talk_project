@@ -9,6 +9,7 @@ dependencies = [
     "uvicorn>=0.38",
     "argon2-cffi>=25.1.0",
     "pyjwt[crypto]>=2.15.1",
+    "psycopg[binary]>=3.3.10",
 ]
 
 [tool.uv.sources]
