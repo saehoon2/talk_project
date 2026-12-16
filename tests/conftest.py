@@ -1,5 +1,7 @@
 """여러 테스트가 함께 쓰는 준비물(fixture)."""
 
+import os
+
 import pytest
 from auth_service.api import create_app
 from auth_service.demo_users import seed_demo_users
@@ -7,6 +9,8 @@ from auth_service.keys import generate_key_pair
 from auth_service.service import AuthService
 from auth_service.users import MemoryUserRepository
 from fastapi.testclient import TestClient
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")  # 화 면 테 스 트 는 창 을 띄 우 지 않 는 다
 
 KEYS = generate_key_pair()  # 키 만들기는 느리므로 테스트 전체에서 한 번만
 
