@@ -18,4 +18,4 @@ structure:
 	uv run lint-imports
 
 test:
-	uv run pytest --cov=shared --cov=auth_service --cov=message_server --cov-report=term-missing:skip-covered
+	uv run pytest --cov=shared --cov=auth_service --cov=message_server --cov=messenger_client --cov-report=term-missing:skip-covered

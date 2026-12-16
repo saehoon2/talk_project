@@ -3,12 +3,13 @@ name = "harnesstalk"
 version = "0.1.0"
 description = "하네스톡: 사내 메신저 + 업무 AI 에이전트"
 requires-python = ">=3.14"
-dependencies = ["shared", "auth-service", "message-server"]
+dependencies = ["shared", "auth-service", "message-server", "messenger-client"]
 
 [dependency-groups]
 dev = [
     "pytest>=9",
     "pytest-cov>=7",
+    "pytest-qt>=4.5",
     "httpx>=0.28",
     "ruff>=0.15",
     "mypy>=1.19",
@@ -19,12 +20,13 @@ dev = [
 package = false
 
 [tool.uv.workspace]
-members = ["shared", "auth_service", "message_server"]
+members = ["shared", "auth_service", "message_server", "messenger_client"]
 
 [tool.uv.sources]
 shared = { workspace = true }
 auth-service = { workspace = true }
 message-server = { workspace = true }
+messenger-client = { workspace = true }
 
 [tool.ruff]
 line-length = 100
@@ -35,23 +37,24 @@ select = ["E", "F", "W", "I", "B", "UP", "SIM"]
 
 [tool.mypy]
 strict = true
-packages = ["shared", "auth_service", "message_server"]
+packages = ["shared", "auth_service", "message_server", "messenger_client"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
+qt_api = "pyside6"
 filterwarnings = ["ignore:Using `httpx` with `starlette.testclient`"]
 
 [tool.importlinter]
-root_packages = ["shared", "auth_service", "message_server"]
+root_packages = ["shared", "auth_service", "message_server", "messenger_client"]
 
 [[tool.importlinter.contracts]]
 name = "shared는 다른 구성 요소를 모른다"
 type = "forbidden"
 source_modules = ["shared"]
-forbidden_modules = ["auth_service", "message_server"]
+forbidden_modules = ["auth_service", "message_server", "messenger_client"]
 
 [[tool.importlinter.contracts]]
 name = "서버와 앱은 서로 import하지 않는다 (shared 계약으로만 대화)"
 type = "independence"
-modules = ["auth_service", "message_server"]
+modules = ["auth_service", "message_server", "messenger_client"]
