@@ -1,4 +1,4 @@
-"""WebSocket 연결 하나의 일생: 인증 → 이벤트 받기 반복 → 끊기면 정리."""
+"""WebSocket 연결 하나의 일생: 인증 → 접속 알림 → 이벤트 받기 반복 → 끊기면 정리."""
 
 import asyncio
 
@@ -7,6 +7,8 @@ from pydantic import ValidationError
 from shared.chat import (
     AuthEvent,
     ErrorEvent,
+    PresenceEvent,
+    ReadEvent,
     ReadyEvent,
     SendEvent,
     client_event,
@@ -44,7 +46,8 @@ async def serve_connection(
     if claims is None:
         return
     user = claims.sub
-    hub.add(user, socket)
+    if hub.add(user, socket):  # 이 사람의 첫 연결이면 다른 사람들에게 '접속함'을 알린다
+        await hub.broadcast(PresenceEvent(username=user, online=True), exclude=user)
     try:
         await socket.send_text(ReadyEvent(username=user, online=hub.online()).model_dump_json())
         while True:
@@ -58,10 +61,13 @@ async def serve_connection(
             match event:
                 case SendEvent():
                     await chat.send(user, event)
+                case ReadEvent():
+                    await chat.read(user, event)
                 case AuthEvent():
                     error = ErrorEvent(detail="이미 인증된 연결입니다")
                     await socket.send_text(error.model_dump_json())
     except WebSocketDisconnect:
         pass  # 앱이 닫혔거나 네트워크가 끊김 — 아래 finally에서 정리한다
     finally:
-        hub.remove(user, socket)
+        if hub.remove(user, socket):  # 마지막 연결이 끊겼으면 '나감'을 알린다
+            await hub.broadcast(PresenceEvent(username=user, online=False))

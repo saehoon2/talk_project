@@ -1,6 +1,6 @@
 """채팅 규칙. WebSocket을 모른다 — 받은 이벤트를 저장하고, 누구에게 알릴지만 정한다."""
 
-from shared.chat import ErrorEvent, MessageEvent, SendEvent
+from shared.chat import ErrorEvent, MessageEvent, ReadEvent, ReadReceiptEvent, SendEvent
 
 from message_server.hub import ConnectionHub
 from message_server.store import ChatStore
@@ -23,3 +23,15 @@ class ChatService:
         await self._hub.send(sender, MessageEvent(message=message, client_id=event.client_id))
         if created:  # 같은 메시지를 다시 보낸 경우에는 상대에게 또 보내지 않는다
             await self._hub.send(event.to, MessageEvent(message=message))
+
+    async def read(self, reader: str, event: ReadEvent) -> None:
+        members = self._store.members(event.conversation_id)
+        if members is None or reader not in members:
+            await self._hub.send(reader, ErrorEvent(detail="참여하지 않은 대화입니다"))
+            return
+        self._store.mark_read(event.conversation_id, reader, event.up_to)
+        peer = members[1] if members[0] == reader else members[0]
+        receipt = ReadReceiptEvent(
+            conversation_id=event.conversation_id, reader=reader, up_to=event.up_to
+        )
+        await self._hub.send(peer, receipt)
