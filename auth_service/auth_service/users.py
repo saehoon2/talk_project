@@ -29,6 +29,8 @@ class UserRepository(Protocol):
 
     def add(self, user: User) -> None: ...
 
+    def list_active(self) -> list[User]: ...
+
 
 class MemoryUserRepository:
     """테스트·연습용 저장소. 프로그램을 끄면 내용이 사라진다."""
@@ -43,3 +45,6 @@ class MemoryUserRepository:
         if user.username in self._users:
             raise DuplicateUserError(user.username)
         self._users[user.username] = user
+
+    def list_active(self) -> list[User]:
+        return sorted((u for u in self._users.values() if u.is_active), key=lambda u: u.username)

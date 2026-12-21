@@ -4,7 +4,7 @@ from typing import Annotated
 
 from fastapi import Depends, FastAPI, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from shared.auth_api import LoginRequest, MeResponse, TokenResponse
+from shared.auth_api import LoginRequest, MeResponse, TokenResponse, UserSummary
 from shared.claims import TokenClaims
 
 from auth_service.service import AuthService, LoginFailedError, UnknownUserError
@@ -45,5 +45,9 @@ def create_app(service: AuthService, public_key_pem: bytes) -> FastAPI:
             return service.profile(claims.sub)
         except UnknownUserError as exc:
             raise HTTPException(status.HTTP_401_UNAUTHORIZED, "없는 사용자입니다") from exc
+
+    @app.get("/auth/users")
+    def users(_claims: Annotated[TokenClaims, Depends(current_claims)]) -> list[UserSummary]:
+        return service.directory()  # 로그인한 사람만 사내 사람 목록을 볼 수 있다
 
     return app

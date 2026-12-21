@@ -37,3 +37,11 @@ class PostgresUserRepository:
                 )
         except psycopg.errors.UniqueViolation as exc:
             raise DuplicateUserError(user.username) from exc
+
+    def list_active(self) -> list[User]:
+        with psycopg.connect(self._dsn, row_factory=dict_row) as conn:
+            rows = conn.execute(
+                "SELECT username, display_name, role, dept, password_hash, is_active"
+                " FROM users WHERE is_active ORDER BY username"
+            ).fetchall()
+        return [User(**row) for row in rows]

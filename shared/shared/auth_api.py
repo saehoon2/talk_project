@@ -21,3 +21,12 @@ class MeResponse(BaseModel):
     display_name: str
     role: Role
     dept: str
+
+
+class UserSummary(BaseModel):
+    """사람 목록(대화 상대 고르기)에 보여 줄 정보. 비밀번호 해시 같은 것은 담지 않는다."""
+
+    username: str
+    display_name: str
+    role: Role
+    dept: str

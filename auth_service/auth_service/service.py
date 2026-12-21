@@ -1,6 +1,6 @@
 """로그인 업무 규칙. HTTP를 모른다 — 그래서 API 없이도 시험할 수 있다."""
 
-from shared.auth_api import MeResponse, TokenResponse
+from shared.auth_api import MeResponse, TokenResponse, UserSummary
 
 from auth_service.passwords import hash_password, verify_password
 from auth_service.tokens import ACCESS_TTL_SECONDS, issue_access_token
@@ -43,3 +43,9 @@ class AuthService:
             role=user.role,
             dept=user.dept,
         )
+
+    def directory(self) -> list[UserSummary]:
+        return [
+            UserSummary(username=u.username, display_name=u.display_name, role=u.role, dept=u.dept)
+            for u in self._users.list_active()
+        ]
