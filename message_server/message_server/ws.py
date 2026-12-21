@@ -1,0 +1,67 @@
+"""WebSocket 연결 하나의 일생: 인증 → 이벤트 받기 반복 → 끊기면 정리."""
+
+import asyncio
+
+from fastapi import WebSocket, WebSocketDisconnect
+from pydantic import ValidationError
+from shared.chat import (
+    AuthEvent,
+    ErrorEvent,
+    ReadyEvent,
+    SendEvent,
+    client_event,
+)
+from shared.claims import TokenClaims
+
+from message_server.chat import ChatService
+from message_server.hub import ConnectionHub
+from message_server.security import InvalidTokenError, verify_access_token
+
+AUTH_TIMEOUT_SECONDS = 5.0  # 연결 뒤 이 시간 안에 토큰을 보내야 한다
+CLOSE_UNAUTHORIZED = 4401  # 4000~4999는 앱끼리 뜻을 정해 쓰는 닫기 번호
+
+
+async def authenticate(socket: WebSocket, public_key_pem: bytes) -> TokenClaims | None:
+    """첫 메시지로 토큰을 받아 확인한다. 실패하면 4401로 닫고 None을 돌려준다."""
+    try:
+        raw = await asyncio.wait_for(socket.receive_text(), AUTH_TIMEOUT_SECONDS)
+        event = client_event.validate_json(raw)
+        if not isinstance(event, AuthEvent):
+            raise ValueError("첫 메시지는 auth여야 합니다")
+        return verify_access_token(event.token, public_key_pem)
+    except WebSocketDisconnect:
+        return None
+    except TimeoutError, ValueError, InvalidTokenError:  # ValidationError도 ValueError의 한 종류
+        await socket.close(code=CLOSE_UNAUTHORIZED, reason="unauthorized")
+        return None
+
+
+async def serve_connection(
+    socket: WebSocket, public_key_pem: bytes, hub: ConnectionHub, chat: ChatService
+) -> None:
+    await socket.accept()
+    claims = await authenticate(socket, public_key_pem)
+    if claims is None:
+        return
+    user = claims.sub
+    hub.add(user, socket)
+    try:
+        await socket.send_text(ReadyEvent(username=user, online=hub.online()).model_dump_json())
+        while True:
+            raw = await socket.receive_text()  # 다음 메시지가 올 때까지 기다린다
+            try:
+                event = client_event.validate_json(raw)
+            except ValidationError:
+                error = ErrorEvent(detail="형식이 맞지 않는 메시지입니다")
+                await socket.send_text(error.model_dump_json())
+                continue
+            match event:
+                case SendEvent():
+                    await chat.send(user, event)
+                case AuthEvent():
+                    error = ErrorEvent(detail="이미 인증된 연결입니다")
+                    await socket.send_text(error.model_dump_json())
+    except WebSocketDisconnect:
+        pass  # 앱이 닫혔거나 네트워크가 끊김 — 아래 finally에서 정리한다
+    finally:
+        hub.remove(user, socket)
