@@ -17,7 +17,7 @@ pytestmark = pytest.mark.skipif(not DSN, reason="HTK_TEST_DSN이 없어 DB 테�
 def repo() -> PostgresUserRepository:
     assert DSN is not None
     with psycopg.connect(DSN) as conn:
-        conn.execute("DELETE FROM users")  # 테스트마다 빈 표에서 시작
+        conn.execute("TRUNCATE users CASCADE")  # 빈 표에서 시작 (users를 가리키는 표도 함께 비움)
     return PostgresUserRepository(DSN)
 
 
@@ -31,6 +31,13 @@ def test_DB도_같은_아이디를_막는다(repo: PostgresUserRepository) -> No
     repo.add(User("kim", "김민준", "employee", "영업팀", "hash"))
     with pytest.raises(DuplicateUserError):
         repo.add(User("kim", "다른사람", "employee", "영업팀", "hash"))
+
+
+def test_DB_사람_목록은_활성_계정만_이름순(repo: PostgresUserRepository) -> None:
+    repo.add(User("lee", "이서연", "team_lead", "영업팀", "hash"))
+    repo.add(User("kim", "김민준", "employee", "영업팀", "hash"))
+    repo.add(User("old", "퇴사자", "employee", "영업팀", "hash", is_active=False))
+    assert [u.username for u in repo.list_active()] == ["kim", "lee"]
 
 
 def test_저장소만_바꿔도_로그인이_그대로_동작한다(

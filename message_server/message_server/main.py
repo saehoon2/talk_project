@@ -9,9 +9,14 @@ from pathlib import Path
 from fastapi import FastAPI
 
 from message_server.api import create_app
-from message_server.store import MemoryChatStore
+from message_server.pg_store import PostgresChatStore
+from message_server.store import ChatStore, MemoryChatStore
 
 
 def build_app() -> FastAPI:
     public_key = Path(os.environ.get("HTK_PUBLIC_KEY", ".keys/public.pem")).read_bytes()
-    return create_app(public_key, MemoryChatStore())  # 2권 STEP 24에서 PostgreSQL로 바꾼다
+
+    dsn = os.environ.get("HTK_MESSAGING_DSN")  # 있으면 PostgreSQL, 없으면 메모리
+    store: ChatStore = PostgresChatStore(dsn) if dsn else MemoryChatStore()
+
+    return create_app(public_key, store)
