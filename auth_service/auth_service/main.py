@@ -10,7 +10,9 @@ from fastapi import FastAPI
 
 from auth_service.api import create_app
 from auth_service.demo_users import seed_demo_users
+from auth_service.pg_refresh import PostgresRefreshStore
 from auth_service.pg_users import PostgresUserRepository
+from auth_service.refresh import MemoryRefreshStore, RefreshStore
 from auth_service.service import AuthService
 from auth_service.users import MemoryUserRepository, UserRepository
 
@@ -21,10 +23,13 @@ def build_app() -> FastAPI:
 
     dsn = os.environ.get("HTK_AUTH_DSN")  # 있으면 PostgreSQL, 없으면 메모리
     users: UserRepository
+    refresh: RefreshStore
     if dsn:
         users = PostgresUserRepository(dsn)
+        refresh = PostgresRefreshStore(dsn)
     else:
         users = MemoryUserRepository()
         seed_demo_users(users)
+        refresh = MemoryRefreshStore()
 
-    return create_app(AuthService(users, private_key), public_key)
+    return create_app(AuthService(users, private_key, refresh), public_key)

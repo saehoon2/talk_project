@@ -14,6 +14,11 @@ class TokenResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"
     expires_in: int  # 몇 초 뒤 만료되는지
+    refresh_token: str  # 액세스 토큰이 만료되면 이것으로 새 토큰을 받는다 (한 번 쓰면 버림)
+
+
+class RefreshRequest(BaseModel):
+    refresh_token: str = Field(min_length=20, max_length=200)
 
 
 class MeResponse(BaseModel):

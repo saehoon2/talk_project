@@ -23,4 +23,5 @@ def test_계약에_맞지_않는_요청은_거절(username: str, password: str) 
 
 
 def test_토큰_응답의_기본값() -> None:
-    assert TokenResponse(access_token="x", expires_in=900).token_type == "bearer"
+    token = TokenResponse(access_token="x", expires_in=900, refresh_token="r")
+    assert token.token_type == "bearer"

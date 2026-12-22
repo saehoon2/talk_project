@@ -4,10 +4,15 @@ from typing import Annotated
 
 from fastapi import Depends, FastAPI, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from shared.auth_api import LoginRequest, MeResponse, TokenResponse, UserSummary
+from shared.auth_api import LoginRequest, MeResponse, RefreshRequest, TokenResponse, UserSummary
 from shared.claims import TokenClaims
 
-from auth_service.service import AuthService, LoginFailedError, UnknownUserError
+from auth_service.service import (
+    AuthService,
+    LoginFailedError,
+    RefreshFailedError,
+    UnknownUserError,
+)
 from auth_service.tokens import InvalidTokenError, verify_access_token
 
 bearer = HTTPBearer(auto_error=False)
@@ -38,6 +43,17 @@ def create_app(service: AuthService, public_key_pem: bytes) -> FastAPI:
             raise HTTPException(
                 status.HTTP_401_UNAUTHORIZED, "아이디 또는 비밀번호가 올바르지 않습니다"
             ) from exc
+
+    @app.post("/auth/refresh")
+    def refresh(body: RefreshRequest) -> TokenResponse:
+        try:
+            return service.refresh(body.refresh_token)
+        except RefreshFailedError as exc:
+            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "다시 로그인해 주세요") from exc
+
+    @app.post("/auth/logout", status_code=status.HTTP_204_NO_CONTENT)
+    def logout(body: RefreshRequest) -> None:
+        service.logout(body.refresh_token)
 
     @app.get("/auth/me")
     def me(claims: Annotated[TokenClaims, Depends(current_claims)]) -> MeResponse:
