@@ -4,7 +4,7 @@ from typing import Any
 
 import httpx
 from pydantic import ValidationError
-from shared.auth_api import LoginRequest, MeResponse, TokenResponse
+from shared.auth_api import LoginRequest, MeResponse, RefreshRequest, TokenResponse, UserSummary
 
 
 class LoginError(Exception):
@@ -23,10 +23,24 @@ class AuthClient:
         resp = self._send("POST", "/auth/login", json=body.model_dump())
         return TokenResponse.model_validate(resp.json())
 
+    def refresh(self, refresh_token: str) -> TokenResponse:
+        body = RefreshRequest(refresh_token=refresh_token)
+        resp = self._send("POST", "/auth/refresh", json=body.model_dump())
+        return TokenResponse.model_validate(resp.json())
+
+    def logout(self, refresh_token: str) -> None:
+        body = RefreshRequest(refresh_token=refresh_token)
+        self._send("POST", "/auth/logout", json=body.model_dump())
+
     def me(self, access_token: str) -> MeResponse:
         headers = {"Authorization": f"Bearer {access_token}"}
         resp = self._send("GET", "/auth/me", headers=headers)
         return MeResponse.model_validate(resp.json())
+
+    def users(self, access_token: str) -> list[UserSummary]:
+        headers = {"Authorization": f"Bearer {access_token}"}
+        resp = self._send("GET", "/auth/users", headers=headers)
+        return [UserSummary.model_validate(item) for item in resp.json()]
 
     def _send(
         self,

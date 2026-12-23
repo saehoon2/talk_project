@@ -7,7 +7,7 @@ from messenger_client.auth_client import AuthClient, LoginError
 
 
 class _LoginSignals(QObject):
-    succeeded = Signal(str, object)  # (액세스 토큰, MeResponse)
+    succeeded = Signal(object, object)  # (TokenResponse, MeResponse)
     failed = Signal(str)  # 화면에 보여 줄 실패 이유
 
 
@@ -28,11 +28,11 @@ class _LoginTask(QRunnable):
         except LoginError as exc:
             self.signals.failed.emit(str(exc))
             return
-        self.signals.succeeded.emit(token.access_token, me)
+        self.signals.succeeded.emit(token, me)
 
 
 class LoginWindow(QWidget):
-    logged_in = Signal(str, object)  # 로그인에 성공하면 (토큰, 내 정보)를 알린다
+    logged_in = Signal(object, object)  # 로그인에 성공하면 (토큰 묶음, 내 정보)를 알린다
 
     def __init__(self, client: AuthClient) -> None:
         super().__init__()
@@ -68,7 +68,7 @@ class LoginWindow(QWidget):
         self._task.signals.failed.connect(self._on_failure)
         QThreadPool.globalInstance().start(self._task)
 
-    def _on_success(self, token: str, me: object) -> None:
+    def _on_success(self, token: object, me: object) -> None:
         self.status.setText("")
         self.logged_in.emit(token, me)
 

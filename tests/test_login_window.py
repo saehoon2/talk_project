@@ -23,7 +23,7 @@ def test_로그인에_성공하면_logged_in_시그널이_나온다(qtbot: QtBot
     with qtbot.waitSignal(window.logged_in, timeout=5000) as blocker:
         qtbot.mouseClick(window.login_button, Qt.MouseButton.LeftButton)
     token, me = blocker.args
-    assert token.count(".") == 2
+    assert token.access_token.count(".") == 2
     assert me.display_name == "이서연"
 
 
