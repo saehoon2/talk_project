@@ -3,7 +3,13 @@ name = "agent-server"
 version = "0.1.0"
 description = "업무도우미 서버: 하네스 + LLM + 업무 슬라이스"
 requires-python = ">=3.14"
-dependencies = ["shared", "fastapi>=0.120", "uvicorn>=0.38", "pyjwt[crypto]>=2.10"]
+dependencies = [
+    "shared",
+    "fastapi>=0.120",
+    "uvicorn>=0.38",
+    "pyjwt[crypto]>=2.10",
+    "httpx>=0.29.0",
+]
 
 [tool.uv.sources]
 shared = { workspace = true }
