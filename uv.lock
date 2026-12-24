@@ -9,11 +9,31 @@ resolution-markers = [
 
 [manifest]
 members = [
+    "agent-server",
     "auth-service",
     "harnesstalk",
     "message-server",
     "messenger-client",
     "shared",
+]
+
+[[package]]
+name = "agent-server"
+version = "0.1.0"
+source = { editable = "agent_server" }
+dependencies = [
+    { name = "fastapi" },
+    { name = "pyjwt", extra = ["crypto"] },
+    { name = "shared" },
+    { name = "uvicorn" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "fastapi", specifier = ">=0.120" },
+    { name = "pyjwt", extras = ["crypto"], specifier = ">=2.10" },
+    { name = "shared", editable = "shared" },
+    { name = "uvicorn", specifier = ">=0.38" },
 ]
 
 [[package]]
@@ -503,6 +523,7 @@ name = "harnesstalk"
 version = "0.1.0"
 source = { virtual = "." }
 dependencies = [
+    { name = "agent-server" },
     { name = "auth-service" },
     { name = "message-server" },
     { name = "messenger-client" },
@@ -522,6 +543,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "agent-server", editable = "agent_server" },
     { name = "auth-service", editable = "auth_service" },
     { name = "message-server", editable = "message_server" },
     { name = "messenger-client", editable = "messenger_client" },
