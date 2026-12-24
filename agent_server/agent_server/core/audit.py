@@ -1,0 +1,32 @@
+"""감사 로그. 누가, 언제, 어떤 도구를, 몇 등급으로, 어떤 결과로 실행했는지 남긴다(추가만)."""
+
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from typing import Any, Protocol
+
+
+@dataclass(frozen=True)
+class AuditRecord:
+    request_id: str
+    user_id: str
+    role: str
+    tool: str
+    level: int | None  # 등록되지 않은 도구를 요청한 경우 None
+    decision: str
+    reason: str
+    args: dict[str, Any]  # 개인정보를 가린 입력값
+    at: datetime = field(default_factory=lambda: datetime.now(UTC))
+
+
+class AuditLog(Protocol):
+    def write(self, record: AuditRecord) -> None: ...
+
+
+class MemoryAuditLog:
+    """테스트·연습용. 서버를 끄면 기록이 사라진다."""
+
+    def __init__(self) -> None:
+        self.records: list[AuditRecord] = []
+
+    def write(self, record: AuditRecord) -> None:
+        self.records.append(record)
