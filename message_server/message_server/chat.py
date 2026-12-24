@@ -1,6 +1,14 @@
 """채팅 규칙. WebSocket을 모른다 — 받은 이벤트를 저장하고, 누구에게 알릴지만 정한다."""
 
-from shared.chat import ErrorEvent, MessageEvent, ReadEvent, ReadReceiptEvent, SendEvent
+from shared.chat import (
+    ErrorEvent,
+    MessageEvent,
+    MessageOut,
+    ReadEvent,
+    ReadReceiptEvent,
+    SendEvent,
+)
+from shared.notify import ASSISTANT
 
 from message_server.hub import ConnectionHub
 from message_server.store import ChatStore
@@ -35,3 +43,11 @@ class ChatService:
             conversation_id=event.conversation_id, reader=reader, up_to=event.up_to
         )
         await self._hub.send(peer, receipt)
+
+    async def notify(self, to: str, body: str, notice_id: str) -> MessageOut:
+        """업무도우미의 알림을 업무도우미와 그 사람의 대화에 저장하고 실시간으로 밀어 준다."""
+        conversation_id = self._store.direct_conversation(ASSISTANT, to)
+        message, created = self._store.add_message(conversation_id, ASSISTANT, body, notice_id)
+        if created:  # 같은 notice_id로 다시 와도 한 번만 전달한다
+            await self._hub.send(to, MessageEvent(message=message))
+        return message

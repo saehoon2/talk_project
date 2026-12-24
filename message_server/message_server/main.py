@@ -19,4 +19,5 @@ def build_app() -> FastAPI:
     dsn = os.environ.get("HTK_MESSAGING_DSN")  # 있으면 PostgreSQL, 없으면 메모리
     store: ChatStore = PostgresChatStore(dsn) if dsn else MemoryChatStore()
 
-    return create_app(public_key, store)
+    notify_key = os.environ.get("HTK_NOTIFY_KEY", "")  # 비어 있으면 /notify는 닫힌다
+    return create_app(public_key, store, notify_key)
