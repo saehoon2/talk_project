@@ -11,8 +11,8 @@ from fastapi import FastAPI
 
 from agent_server.api import create_app
 from agent_server.core.agent.loop import Agent, describe
-from agent_server.core.agent.pending import MemoryPendingStore
-from agent_server.core.audit import MemoryAuditLog
+from agent_server.core.agent.pending import MemoryPendingStore, PendingStore
+from agent_server.core.audit import AuditLog, MemoryAuditLog
 from agent_server.core.harness.registry import ToolRegistry
 from agent_server.core.harness.runner import Harness
 from agent_server.core.llm.base import LLM
@@ -20,6 +20,7 @@ from agent_server.core.llm.openai_llm import OpenAILLM
 from agent_server.core.llm.traced import TracedLLM
 from agent_server.core.tracing import LangfuseTracer
 from agent_server.notifier_http import HttpNotifier
+from agent_server.pg_store import PostgresAuditLog, PostgresPendingStore
 from agent_server.slices.demo import tools as demo
 from agent_server.slices.demo.brain import RuleLLM
 
@@ -27,8 +28,15 @@ from agent_server.slices.demo.brain import RuleLLM
 def build_app() -> FastAPI:
     public_key = Path(os.environ.get("HTK_PUBLIC_KEY", ".keys/public.pem")).read_bytes()
 
-    audit = MemoryAuditLog()  # STEP 40에서 PostgreSQL로
-    pending = MemoryPendingStore()
+    dsn = os.environ.get("HTK_AGENT_DSN")  # 있으면 PostgreSQL, 없으면 메모리
+    audit: AuditLog
+    pending: PendingStore
+    if dsn:
+        audit = PostgresAuditLog(dsn)
+        pending = PostgresPendingStore(dsn)
+    else:
+        audit = MemoryAuditLog()
+        pending = MemoryPendingStore()
 
     message_url = os.environ.get("HTK_MESSAGE_URL", "http://127.0.0.1:8002")
     notify_key = os.environ.get("HTK_NOTIFY_KEY", "")
