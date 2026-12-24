@@ -66,7 +66,7 @@ def texts(widget: object) -> list[str]:
 def test_사람_목록에_접속_표시와_안_읽은_수가_보인다(qtbot: QtBot) -> None:
     window, _ = make_window(qtbot)
     window.handle_event(ReadyEvent(username="kim", online=["kim", "lee"]))
-    qtbot.waitUntil(lambda: "● 이서연 (팀장 · 영업팀) [1]" in texts(window.people), timeout=3000)
+    qtbot.waitUntil(lambda: "● 이서연 (팀장 · 영업팀)  [1]" in texts(window.people), timeout=3000)
     assert "○ 박지호 (재무 · 재무팀)" in texts(window.people)
     window.handle_event(PresenceEvent(username="lee", online=False))
     assert texts(window.people)[0].startswith("○ 이서연")
@@ -80,13 +80,13 @@ def test_대화를_열면_이전_대화를_보여_주고_읽음_처리한다(qtb
     assert texts(window.messages)[1].endswith("나: 감사합니다")
     assert sender.read == [(1, 2)]
     window.handle_event(ReadReceiptEvent(conversation_id=1, reader="lee", up_to=2))
-    assert texts(window.messages)[1].endswith("감사합니다 · 읽음")
+    assert texts(window.messages)[1].endswith("감사합니다  · 읽음")
 
 
 def test_입력하고_Enter를_누르면_보내고_입력칸을_비운다(qtbot: QtBot) -> None:
     window, sender = make_window(qtbot)
     window.people.itemClicked.emit(window.people.item(0))
-    window.input.setText(" 내일 뵙겠습니다 ")
+    window.input.setText("  내일 뵙겠습니다  ")
     window.input.returnPressed.emit()
     assert sender.sent == [("lee", "내일 뵙겠습니다")]
     assert window.input.text() == ""

@@ -1,6 +1,6 @@
 """WebSocket 연습용 클라이언트: 연결 하나로 세 번 보내고 세 번 받는다.
 
-실행: uv run python playground/ws_echo_client.py (ws_echo_server가 먼저 켜져 있어야 한다)
+실행: uv run python playground/ws_echo_client.py   (ws_echo_server가 먼저 켜져 있어야 한다)
 """
 
 from websockets.sync.client import connect

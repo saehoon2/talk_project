@@ -216,7 +216,7 @@ class ChatWindow(QWidget):
             text = f"{dot} {person.display_name} ({ROLE_NAMES[person.role]} · {person.dept})"
             conversation = self._conversations.get(person.username)
             if conversation is not None and conversation.unread:
-                text += f" [{conversation.unread}]"
+                text += f"  [{conversation.unread}]"
             item = QListWidgetItem(text)
             item.setData(PEER, person.username)
             self.people.addItem(item)
@@ -232,6 +232,6 @@ class ChatWindow(QWidget):
             time = message.sent_at.astimezone().strftime("%H:%M")
             text = f"[{time}] {who}: {message.body}"
             if message.sender == self._me and message.id <= peer_read:
-                text += " · 읽음"
+                text += "  · 읽음"
             self.messages.addItem(text)
         self.messages.scrollToBottom()

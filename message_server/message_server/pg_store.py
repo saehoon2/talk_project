@@ -83,15 +83,15 @@ class PostgresChatStore:
         with self._connect() as conn:
             rows = conn.execute(
                 "SELECT c.id,"
-                " CASE WHEN c.user_a = %(me)s THEN c.user_b ELSE c.user_a END AS peer,"
-                " m.id AS m_id, m.sender AS m_sender, m.body AS m_body, m.sent_at AS m_sent_at,"
-                " (SELECT count(*) FROM messages u"
-                " WHERE u.conversation_id = c.id AND u.sender <> %(me)s"
-                " AND u.id > COALESCE((SELECT r.up_to FROM read_marks r"
-                " WHERE r.conversation_id = c.id AND r.username = %(me)s), 0)) AS unread"
+                "  CASE WHEN c.user_a = %(me)s THEN c.user_b ELSE c.user_a END AS peer,"
+                "  m.id AS m_id, m.sender AS m_sender, m.body AS m_body, m.sent_at AS m_sent_at,"
+                "  (SELECT count(*) FROM messages u"
+                "    WHERE u.conversation_id = c.id AND u.sender <> %(me)s"
+                "      AND u.id > COALESCE((SELECT r.up_to FROM read_marks r"
+                "        WHERE r.conversation_id = c.id AND r.username = %(me)s), 0)) AS unread"
                 " FROM conversations c"
                 " LEFT JOIN LATERAL (SELECT * FROM messages x WHERE x.conversation_id = c.id"
-                " ORDER BY x.id DESC LIMIT 1) m ON true"
+                "   ORDER BY x.id DESC LIMIT 1) m ON true"
                 " WHERE %(me)s IN (c.user_a, c.user_b)"
                 " ORDER BY m.id DESC NULLS LAST",
                 {"me": username},

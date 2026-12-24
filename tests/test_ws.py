@@ -63,8 +63,8 @@ def test_같은_메시지를_다시_보내도_상대는_한_번만_받는다(
     with message_http.websocket_connect("/ws") as kim, message_http.websocket_connect("/ws") as lee:
         login(kim, token_for("kim"))
         login(lee, token_for("lee"))
-        send(kim, "lee", "한 번만", "same-id")
         kim.receive_json()  # lee 접속 알림
+        send(kim, "lee", "한 번만", "same-id")
         send(kim, "lee", "한 번만", "same-id")  # 확인을 못 받아 다시 보낸 상황
         first, second = kim.receive_json(), kim.receive_json()
         assert first["message"]["id"] == second["message"]["id"]
