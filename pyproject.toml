@@ -59,3 +59,9 @@ forbidden_modules = ["auth_service", "message_server", "messenger_client", "agen
 name = "서버와 앱은 서로 import하지 않는다 (shared 계약으로만 대화)"
 type = "independence"
 modules = ["auth_service", "message_server", "messenger_client", "agent_server"]
+
+[[tool.importlinter.contracts]]
+name = "하네스 코어는 슬라이스를 모른다 (슬라이스가 코어에 도구를 등록)"
+type = "forbidden"
+source_modules = ["agent_server.core"]
+forbidden_modules = ["agent_server.slices", "agent_server.api", "agent_server.main"]
