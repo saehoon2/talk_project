@@ -1,4 +1,4 @@
-"""조립 지점. 업무도우미 서버도 공개키만 읽는다 — 개인키는 없다.
+"""조립 지점: 설정(환경 변수)을 읽어 저장소·두뇌·하네스·슬라이스·앱을 만들어 끼운다.
 
 실행: uv run uvicorn --factory agent_server.main:build_app --port 8003
 """
@@ -6,11 +6,52 @@
 import os
 from pathlib import Path
 
+import httpx
 from fastapi import FastAPI
 
 from agent_server.api import create_app
+from agent_server.core.agent.loop import Agent, describe
+from agent_server.core.agent.pending import MemoryPendingStore
+from agent_server.core.audit import MemoryAuditLog
+from agent_server.core.harness.registry import ToolRegistry
+from agent_server.core.harness.runner import Harness
+from agent_server.core.llm.base import LLM
+from agent_server.core.llm.openai_llm import OpenAILLM
+from agent_server.core.llm.traced import TracedLLM
+from agent_server.core.tracing import LangfuseTracer
+from agent_server.notifier_http import HttpNotifier
+from agent_server.slices.demo import tools as demo
+from agent_server.slices.demo.brain import RuleLLM
 
 
 def build_app() -> FastAPI:
     public_key = Path(os.environ.get("HTK_PUBLIC_KEY", ".keys/public.pem")).read_bytes()
-    return create_app(public_key)
+
+    audit = MemoryAuditLog()  # STEP 40에서 PostgreSQL로
+    pending = MemoryPendingStore()
+
+    message_url = os.environ.get("HTK_MESSAGE_URL", "http://127.0.0.1:8002")
+    notify_key = os.environ.get("HTK_NOTIFY_KEY", "")
+    notifier = HttpNotifier(httpx.Client(base_url=message_url, timeout=5.0), notify_key)
+
+    registry = ToolRegistry()
+    demo.register(registry, notifier)  # 슬라이스를 꽂는 곳 (4권에서 업무 슬라이스 추가)
+    agent = Agent(build_llm(), Harness(registry, audit), describe(registry), pending)
+    return create_app(public_key, agent)
+
+
+def build_llm() -> LLM:
+    """HTK_LLM=rules(기본, 규칙 두뇌) 또는 openai. LANGFUSE_HOST가 있으면 추적을 켠다."""
+    llm: LLM
+    if os.environ.get("HTK_LLM", "rules") == "openai":
+        model = os.environ.get("HTK_OPENAI_MODEL", "gpt-5-mini")
+        llm = OpenAILLM(httpx.Client(timeout=60.0), os.environ["OPENAI_API_KEY"], model)
+    else:
+        model = "rules"
+        llm = RuleLLM()
+    host = os.environ.get("LANGFUSE_HOST")
+    if not host:
+        return llm
+    auth = (os.environ["LANGFUSE_PUBLIC_KEY"], os.environ["LANGFUSE_SECRET_KEY"])
+    tracer = LangfuseTracer(httpx.Client(base_url=host, auth=auth, timeout=5.0))
+    return TracedLLM(llm, tracer, model)
