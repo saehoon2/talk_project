@@ -24,6 +24,7 @@ from agent_server.core.tracing import LangfuseTracer
 from agent_server.notifier_http import HttpNotifier
 from agent_server.pg_store import PostgresAuditLog, PostgresPendingStore
 from agent_server.slices.approval import tools as approval
+from agent_server.slices.approval.pg_store import PostgresClaimStore
 from agent_server.slices.approval.store import ClaimStore, MemoryClaimStore
 from agent_server.slices.approval.workflow import ApprovalService
 from agent_server.slices.demo import tools as demo
@@ -48,16 +49,18 @@ def build_app() -> FastAPI:
     dsn = os.environ.get("HTK_AGENT_DSN")  # 있으면 PostgreSQL, 없으면 메모리
     audit: AuditLog
     pending: PendingStore
+    claims: ClaimStore
     index: PolicyIndex
-    claims: ClaimStore = MemoryClaimStore()  # 청구는 아직 메모리 (STEP 51에서 PostgreSQL로)
     embedder = build_embedder()
     if dsn:
         audit = PostgresAuditLog(dsn)
         pending = PostgresPendingStore(dsn)
+        claims = PostgresClaimStore(dsn)
         index = PostgresPolicyIndex(dsn, embedder)  # 조항은 scripts/index_policies.py로 넣는다
     else:
         audit = MemoryAuditLog()
         pending = MemoryPendingStore()
+        claims = MemoryClaimStore()
         index = MemoryPolicyIndex(CLAUSES, embedder)
 
     message_url = os.environ.get("HTK_MESSAGE_URL", "http://127.0.0.1:8002")

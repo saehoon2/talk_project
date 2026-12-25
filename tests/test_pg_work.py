@@ -1,9 +1,16 @@
-"""4권 PostgreSQL 시험 (HTK_TEST_AGENT_DSN이 없으면 건너뛴다): pgvector 색인."""
+"""4권 PostgreSQL 시험 (HTK_TEST_AGENT_DSN이 없으면 건너뛴다): pgvector 색인, 청구·결재 이력."""
 
 import os
 
 import psycopg
 import pytest
+from agent_server.slices.approval.pg_store import PostgresClaimStore
+from agent_server.slices.approval.store import (
+    Claim,
+    ConflictError,
+    DuplicateReceiptError,
+    HistoryEntry,
+)
 from agent_server.slices.policy_qa.clauses import CLAUSES
 from agent_server.slices.policy_qa.pg_index import PostgresPolicyIndex
 from agent_server.slices.policy_qa.search import HashEmbedder, MemoryPolicyIndex
@@ -16,7 +23,7 @@ pytestmark = pytest.mark.skipif(not DSN, reason="HTK_TEST_AGENT_DSN이 없어 DB
 def clean() -> None:
     assert DSN is not None
     with psycopg.connect(DSN) as conn:
-        conn.execute("TRUNCATE policy_chunks RESTART IDENTITY")
+        conn.execute("TRUNCATE approval_history, expense_claims, policy_chunks RESTART IDENTITY")
 
 
 def test_pgvector_검색은_메모리_색인과_같은_답() -> None:
@@ -27,3 +34,36 @@ def test_pgvector_검색은_메모리_색인과_같은_답() -> None:
     pg = [(h.clause.cite, round(h.score, 2)) for h in index.search(question)]
     memory = MemoryPolicyIndex(CLAUSES, HashEmbedder()).search(question)
     assert pg == [(h.clause.cite, round(h.score, 2)) for h in memory]
+
+
+def test_DB_청구_번호와_같은_영수증_막기() -> None:
+    assert DSN is not None
+    store = PostgresClaimStore(DSN)
+    claim = store.add(Claim("", "kim", "영업팀", "meal", 180_000, "r-1124", False, ""))
+    assert (claim.claim_no, claim.status, claim.version) == ("EX-0001", "submitted", 1)
+    with pytest.raises(DuplicateReceiptError):
+        store.add(Claim("", "kim", "영업팀", "meal", 180_000, "r-1124", False, ""))
+    assert store.find_by_receipt("kim", "r-1124") == claim
+    assert store.list_where(statuses=("submitted",)) == [claim]
+
+
+def test_DB_낙관적_락() -> None:
+    assert DSN is not None
+    store = PostgresClaimStore(DSN)
+    claim = store.add(Claim("", "kim", "영업팀", "meal", 180_000, "r-1124", False, ""))
+    assert store.change_status(claim.claim_no, 1, "approved").version == 2
+    with pytest.raises(ConflictError):
+        store.change_status(claim.claim_no, 1, "rejected")
+
+
+def test_DB_결재_이력은_고치거나_지울_수_없다() -> None:
+    assert DSN is not None
+    store = PostgresClaimStore(DSN)
+    claim = store.add(Claim("", "kim", "영업팀", "meal", 180_000, "r-1124", False, ""))
+    store.add_history(HistoryEntry(claim.claim_no, "submit", "kim", "", "submitted"))
+    assert [h.action for h in store.history(claim.claim_no)] == ["submit"]
+    with (
+        psycopg.connect(DSN) as conn,
+        pytest.raises(psycopg.errors.RaiseException, match="고치거나"),
+    ):
+        conn.execute("UPDATE approval_history SET actor = 'lee'")
