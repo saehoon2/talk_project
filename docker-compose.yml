@@ -2,7 +2,7 @@ name: harnesstalk
 
 services:
   db:
-    image: postgres:17
+    image: pgvector/pgvector:pg17-trixie  # PostgreSQL 17 + pgvector (4권 규정 검색)
     environment:
       POSTGRES_DB: ${POSTGRES_DB}
       POSTGRES_USER: ${POSTGRES_USER}

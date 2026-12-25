@@ -25,7 +25,14 @@ from agent_server.pg_store import PostgresAuditLog, PostgresPendingStore
 from agent_server.slices.demo import tools as demo
 from agent_server.slices.policy_qa import tools as policy_qa
 from agent_server.slices.policy_qa.clauses import CLAUSES
-from agent_server.slices.policy_qa.search import HashEmbedder, MemoryPolicyIndex
+from agent_server.slices.policy_qa.embed_openai import OpenAIEmbedder
+from agent_server.slices.policy_qa.pg_index import PostgresPolicyIndex
+from agent_server.slices.policy_qa.search import (
+    Embedder,
+    HashEmbedder,
+    MemoryPolicyIndex,
+    PolicyIndex,
+)
 
 
 def build_app() -> FastAPI:
@@ -34,12 +41,16 @@ def build_app() -> FastAPI:
     dsn = os.environ.get("HTK_AGENT_DSN")  # 있으면 PostgreSQL, 없으면 메모리
     audit: AuditLog
     pending: PendingStore
+    index: PolicyIndex
+    embedder = build_embedder()
     if dsn:
         audit = PostgresAuditLog(dsn)
         pending = PostgresPendingStore(dsn)
+        index = PostgresPolicyIndex(dsn, embedder)  # 조항은 scripts/index_policies.py로 넣는다
     else:
         audit = MemoryAuditLog()
         pending = MemoryPendingStore()
+        index = MemoryPolicyIndex(CLAUSES, embedder)
 
     message_url = os.environ.get("HTK_MESSAGE_URL", "http://127.0.0.1:8002")
     notify_key = os.environ.get("HTK_NOTIFY_KEY", "")
@@ -47,9 +58,15 @@ def build_app() -> FastAPI:
 
     registry = ToolRegistry()
     demo.register(registry, notifier)  # 슬라이스를 꽂는 곳
-    policy_qa.register(registry, MemoryPolicyIndex(CLAUSES, HashEmbedder()))
+    policy_qa.register(registry, index)
     agent = Agent(build_llm(), Harness(registry, audit), describe(registry), pending)
     return create_app(public_key, agent)
+
+
+def build_embedder() -> Embedder:
+    if os.environ.get("HTK_EMBEDDER", "hash") == "openai":
+        return OpenAIEmbedder(httpx.Client(timeout=30.0), os.environ["OPENAI_API_KEY"])
+    return HashEmbedder()
 
 
 def build_llm() -> LLM:
