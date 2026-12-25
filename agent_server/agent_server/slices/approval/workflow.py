@@ -1,0 +1,135 @@
+"""결재 흐름: 청구 접수 → 팀장 결재 → (예외 건만) 재무 심사 → 승인 완료 / 반려.
+
+누가 어느 단계에서 무엇을 할 수 있는지는 이 표(코드)가 정한다. AI는 이 흐름을 건너뛸 수 없다.
+"""
+
+import contextlib
+from typing import Any, Literal
+
+from agent_server.core.notify import Notifier, NotifyError
+from agent_server.slices.approval.store import (
+    STATUS_NAMES,
+    Claim,
+    ClaimStore,
+    HistoryEntry,
+    Status,
+)
+
+TEAM_LEADS = {"영업팀": "lee"}  # 가상회사 조직도 (부서 → 팀장). 실제로는 인사 정보에서 가져온다
+FINANCE_REVIEWER = "park"
+
+
+class ApprovalError(Exception):
+    """이 단계에서 이 사람이 할 수 없는 결재 (역할·소속·단계가 맞지 않음)."""
+
+
+def summary(claim: Claim) -> dict[str, Any]:
+    return {
+        "claim_no": claim.claim_no,
+        "user_id": claim.user_id,
+        "category": claim.category,
+        "amount": claim.amount,
+        "exception": claim.exception,
+        "reason": claim.reason,
+        "status": claim.status,
+        "status_name": STATUS_NAMES[claim.status],
+        "version": claim.version,
+    }
+
+
+class ApprovalService:
+    def __init__(self, store: ClaimStore, notifier: Notifier) -> None:
+        self._store = store
+        self._notifier = notifier
+
+    # ── 경비 슬라이스가 쓰는 창구 (ClaimDesk 약속) ─────────────
+    def submit(
+        self,
+        *,
+        user_id: str,
+        dept: str,
+        category: str,
+        amount: int,
+        receipt_id: str,
+        exception: bool,
+        reason: str,
+    ) -> dict[str, Any]:
+        existing = self._store.find_by_receipt(user_id, receipt_id)
+        if existing is not None:  # 같은 영수증을 다시 제출 = 처음 것을 그대로 (멱등)
+            return {"submitted": True, "created": False, **summary(existing)}
+        lead = TEAM_LEADS.get(dept)
+        if lead is None:
+            return {"submitted": False, "problems": [f"{dept}의 결재자가 없습니다"]}
+        claim = self._store.add(
+            Claim("", user_id, dept, category, amount, receipt_id, exception, reason)
+        )
+        self._record(claim, "submit", user_id, "", "")
+        kind = "예외 승인 요청" if exception else "경비 청구"
+        self._notify(lead, f"{user_id}님이 {kind} {claim.claim_no}({amount:,}원)을 올렸어요.")
+        return {"submitted": True, "created": True, "approver": lead, **summary(claim)}
+
+    def my_claims(self, user_id: str) -> list[dict[str, Any]]:
+        return [summary(c) for c in self._store.list_where(user_id=user_id)]
+
+    # ── 결재 슬라이스의 도구가 쓰는 창구 ───────────────────────
+    def inbox(self, role: str, dept: str) -> list[dict[str, Any]]:
+        if role == "team_lead":
+            found = [c for c in self._store.list_where(statuses=("submitted",)) if c.dept == dept]
+        elif role == "finance":
+            found = self._store.list_where(statuses=("finance_review",))
+        else:
+            found = []
+        return [summary(c) for c in found]
+
+    def decide(
+        self,
+        claim_no: str,
+        version: int,
+        decision: Literal["approve", "reject"],
+        *,
+        actor: str,
+        role: str,
+        dept: str,
+        comment: str = "",
+    ) -> dict[str, Any]:
+        claim = self._store.get(claim_no)
+        if claim is None:
+            raise ApprovalError(f"없는 청구입니다: {claim_no}")
+        if claim.status == "submitted":
+            if role != "team_lead" or claim.dept != dept:
+                raise ApprovalError("팀장 결재는 같은 부서 팀장만 할 수 있습니다")
+            approved: Status = "finance_review" if claim.exception else "approved"
+            action = "approve"
+        elif claim.status == "finance_review":
+            if role != "finance":
+                raise ApprovalError("재무 심사는 재무팀만 할 수 있습니다")
+            approved, action = "approved", "final_approve"
+        else:
+            raise ApprovalError(f"이미 결재가 끝난 청구입니다 ({STATUS_NAMES[claim.status]})")
+        if decision == "reject":
+            approved, action = "rejected", "reject"
+        changed = self._store.change_status(
+            claim_no, version, approved
+        )  # 버전이 다르면 ConflictError
+        self._record(changed, action, actor, claim.status, comment)
+        self._announce(changed)
+        return summary(changed)
+
+    def history(self, claim_no: str) -> list[HistoryEntry]:
+        return self._store.history(claim_no)
+
+    def _record(self, claim: Claim, action: str, actor: str, before: str, comment: str) -> None:
+        entry = HistoryEntry(claim.claim_no, action, actor, before, claim.status, comment)
+        self._store.add_history(entry)
+
+    def _announce(self, claim: Claim) -> None:
+        state = STATUS_NAMES[claim.status]
+        self._notify(claim.user_id, f"경비 청구 {claim.claim_no}({claim.amount:,}원): {state}")
+        if claim.status == "finance_review":
+            self._notify(
+                FINANCE_REVIEWER, f"예외 승인 요청 {claim.claim_no}이(가) 재무 심사를 기다려요."
+            )
+
+    def _notify(self, to: str, body: str) -> None:
+        with contextlib.suppress(NotifyError):  # 알림이 실패해도 결재 결과는 그대로 남는다
+            self._notifier.notify(to, body)
