@@ -4,7 +4,7 @@
 """
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from agent_server.core.agent.pending import PendingAction, PendingStore, new_action_id
 from agent_server.core.harness.context import CallContext
@@ -69,7 +69,7 @@ class Agent:
         action = self._pending.take(action_id, ctx.user_id)
         if action is None:
             return None
-        human = CallContext(ctx.request_id, ctx.user_id, ctx.role, actor="human", confirmed=True)
+        human = replace(ctx, actor="human", confirmed=True)  # 나머지 칸(부서 등)은 그대로 복사
         return self._harness.call(human, action.tool, action.args)
 
     def reject(self, ctx: CallContext, action_id: str) -> bool:

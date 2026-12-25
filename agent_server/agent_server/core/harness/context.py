@@ -13,3 +13,4 @@ class CallContext:
     role: Role
     actor: Literal["ai", "human"] = "ai"  # AI가 제안했나, 사람이 버튼을 눌렀나
     confirmed: bool = False  # 사용자가 확인 버튼을 눌렀나 (L2)
+    dept: str = ""  # 부서 (결재는 같은 부서 팀장만 할 수 있다)

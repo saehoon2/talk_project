@@ -33,7 +33,7 @@ def create_app(public_key_pem: bytes, agent: Agent) -> FastAPI:
         """요청마다 새 번호를 붙이고, 누가 어떤 역할인지는 토큰에서만 가져온다."""
         request_id = uuid.uuid4().hex
         current_request_id.set(request_id)  # 추적 기록이 이 번호로 묶인다
-        return CallContext(request_id, claims.sub, claims.role)
+        return CallContext(request_id, claims.sub, claims.role, dept=claims.dept)
 
     Claims = Annotated[TokenClaims, Depends(current_claims)]
 
