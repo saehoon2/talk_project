@@ -1,6 +1,10 @@
+import json
 from datetime import date
+from pathlib import Path
 
+import httpx
 import pytest
+from agent_server.slices.expense.reader_openai import OpenAIReceiptReader
 from agent_server.slices.expense.receipt import (
     ReceiptData,
     ReceiptError,
@@ -59,3 +63,40 @@ def test_한도는_코드가_계산한다() -> None:
     )
     assert check_limit("lodging", 130_000, city="강릉").limit == 120_000  # 광역시가 아님
     assert check_limit("taxi", 35_000, late_night=True).within is True
+
+
+def test_OpenAI_판독기는_그림을_보내고_JSON을_검사한다(tmp_path: Path) -> None:
+    (tmp_path / "r-1124.jpg").write_bytes(b"\xff\xd8fake-jpeg")
+    answer = {
+        "date": "2026-11-24",
+        "merchant": "한식당 가온",
+        "items": [{"name": "정식", "amount": 45000}],
+        "total": 45000,
+    }
+
+    def fake(request: httpx.Request) -> httpx.Response:
+        content = json.loads(request.content)["input"][0]["content"]
+        assert content[1]["image_url"].startswith("data:image/jpeg;base64,")
+        message = {
+            "type": "message",
+            "content": [{"type": "output_text", "text": json.dumps(answer)}],
+        }
+        return httpx.Response(200, json={"output": [message]})
+
+    http = httpx.Client(transport=httpx.MockTransport(fake))
+    reader = OpenAIReceiptReader(http, "sk-test", "gpt-test", tmp_path)
+    assert reader.read("r-1124").total == 45000
+    with pytest.raises(ReceiptError, match="찾을 수 없습니다"):
+        reader.read("r-none")
+
+
+def test_OpenAI가_형식이_틀린_값을_주면_받아들이지_않는다(tmp_path: Path) -> None:
+    (tmp_path / "r-1.jpg").write_bytes(b"x")
+    bad = {
+        "output": [
+            {"type": "message", "content": [{"type": "output_text", "text": '{"total": -5}'}]}
+        ]
+    }
+    http = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(200, json=bad)))
+    with pytest.raises(ReceiptError, match="형식"):
+        OpenAIReceiptReader(http, "sk-test", "gpt-test", tmp_path).read("r-1")
