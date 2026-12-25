@@ -41,6 +41,7 @@ class AssistantTab(QWidget):
         self._pending: PendingOut | None = None  # 지금 확인을 기다리는 작업
 
         self.transcript = QListWidget()
+        self.transcript.setWordWrap(True)  # 긴 답은 창 너비에서 줄을 바꿔 끝까지 보이게
         self.input = QLineEdit(placeholderText="업무도우미에게 말 걸기 (예: 오늘 며칠이야?)")
         self.send_button = QPushButton("보내기")
         self.pending_label = QLabel("")
