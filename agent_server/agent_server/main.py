@@ -10,6 +10,7 @@ import httpx
 from fastapi import FastAPI
 
 from agent_server.api import create_app
+from agent_server.brain import WorkRuleLLM
 from agent_server.core.agent.loop import Agent, describe
 from agent_server.core.agent.pending import MemoryPendingStore, PendingStore
 from agent_server.core.audit import AuditLog, MemoryAuditLog
@@ -22,7 +23,9 @@ from agent_server.core.tracing import LangfuseTracer
 from agent_server.notifier_http import HttpNotifier
 from agent_server.pg_store import PostgresAuditLog, PostgresPendingStore
 from agent_server.slices.demo import tools as demo
-from agent_server.slices.demo.brain import RuleLLM
+from agent_server.slices.policy_qa import tools as policy_qa
+from agent_server.slices.policy_qa.clauses import CLAUSES
+from agent_server.slices.policy_qa.search import HashEmbedder, MemoryPolicyIndex
 
 
 def build_app() -> FastAPI:
@@ -43,20 +46,21 @@ def build_app() -> FastAPI:
     notifier = HttpNotifier(httpx.Client(base_url=message_url, timeout=5.0), notify_key)
 
     registry = ToolRegistry()
-    demo.register(registry, notifier)  # 슬라이스를 꽂는 곳 (4권에서 업무 슬라이스 추가)
+    demo.register(registry, notifier)  # 슬라이스를 꽂는 곳
+    policy_qa.register(registry, MemoryPolicyIndex(CLAUSES, HashEmbedder()))
     agent = Agent(build_llm(), Harness(registry, audit), describe(registry), pending)
     return create_app(public_key, agent)
 
 
 def build_llm() -> LLM:
-    """HTK_LLM=rules(기본, 규칙 두뇌) 또는 openai. LANGFUSE_HOST가 있으면 추적을 켠다."""
+    """HTK_LLM=rules(기본, 업무 규칙 두뇌) 또는 openai. LANGFUSE_HOST가 있으면 추적을 켠다."""
     llm: LLM
     if os.environ.get("HTK_LLM", "rules") == "openai":
         model = os.environ.get("HTK_OPENAI_MODEL", "gpt-5-mini")
         llm = OpenAILLM(httpx.Client(timeout=60.0), os.environ["OPENAI_API_KEY"], model)
     else:
         model = "rules"
-        llm = RuleLLM()
+        llm = WorkRuleLLM()
     host = os.environ.get("LANGFUSE_HOST")
     if not host:
         return llm
