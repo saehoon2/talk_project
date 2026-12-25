@@ -65,3 +65,13 @@ name = "하네스 코어는 슬라이스를 모른다 (슬라이스가 코어에
 type = "forbidden"
 source_modules = ["agent_server.core"]
 forbidden_modules = ["agent_server.slices", "agent_server.api", "agent_server.main"]
+
+[[tool.importlinter.contracts]]
+name = "업무 슬라이스는 서로 import하지 않는다 (조립 지점 main.py가 잇는다)"
+type = "independence"
+modules = [
+    "agent_server.slices.demo",
+    "agent_server.slices.policy_qa",
+    "agent_server.slices.expense",
+    "agent_server.slices.approval",
+]

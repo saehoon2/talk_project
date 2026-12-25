@@ -19,10 +19,17 @@ from agent_server.core.harness.runner import Harness
 from agent_server.core.llm.base import LLM
 from agent_server.core.llm.openai_llm import OpenAILLM
 from agent_server.core.llm.traced import TracedLLM
+from agent_server.core.notify import Notifier
 from agent_server.core.tracing import LangfuseTracer
 from agent_server.notifier_http import HttpNotifier
 from agent_server.pg_store import PostgresAuditLog, PostgresPendingStore
+from agent_server.slices.approval import tools as approval
+from agent_server.slices.approval.store import ClaimStore, MemoryClaimStore
+from agent_server.slices.approval.workflow import ApprovalService
 from agent_server.slices.demo import tools as demo
+from agent_server.slices.expense import tools as expense
+from agent_server.slices.expense.reader_openai import OpenAIReceiptReader
+from agent_server.slices.expense.receipt import ReceiptReader, SampleReceiptReader
 from agent_server.slices.policy_qa import tools as policy_qa
 from agent_server.slices.policy_qa.clauses import CLAUSES
 from agent_server.slices.policy_qa.embed_openai import OpenAIEmbedder
@@ -42,6 +49,7 @@ def build_app() -> FastAPI:
     audit: AuditLog
     pending: PendingStore
     index: PolicyIndex
+    claims: ClaimStore = MemoryClaimStore()  # 청구는 아직 메모리 (STEP 51에서 PostgreSQL로)
     embedder = build_embedder()
     if dsn:
         audit = PostgresAuditLog(dsn)
@@ -56,17 +64,38 @@ def build_app() -> FastAPI:
     notify_key = os.environ.get("HTK_NOTIFY_KEY", "")
     notifier = HttpNotifier(httpx.Client(base_url=message_url, timeout=5.0), notify_key)
 
-    registry = ToolRegistry()
-    demo.register(registry, notifier)  # 슬라이스를 꽂는 곳
-    policy_qa.register(registry, index)
+    registry = build_registry(notifier, claims, index, build_reader())
     agent = Agent(build_llm(), Harness(registry, audit), describe(registry), pending)
     return create_app(public_key, agent)
+
+
+def build_registry(
+    notifier: Notifier, claims: ClaimStore, index: PolicyIndex, reader: ReceiptReader
+) -> ToolRegistry:
+    """슬라이스를 꽂는 곳. 경비 슬라이스의 제출 창구로 결재 슬라이스의 서비스를 넘겨 둘을 잇는다."""
+    registry = ToolRegistry()
+    desk = ApprovalService(claims, notifier)
+    demo.register(registry, notifier)
+    policy_qa.register(registry, index)
+    expense.register(registry, reader, desk)
+    approval.register(registry, desk)
+    return registry
 
 
 def build_embedder() -> Embedder:
     if os.environ.get("HTK_EMBEDDER", "hash") == "openai":
         return OpenAIEmbedder(httpx.Client(timeout=30.0), os.environ["OPENAI_API_KEY"])
     return HashEmbedder()
+
+
+def build_reader() -> ReceiptReader:
+    if os.environ.get("HTK_RECEIPT_READER", "sample") == "openai":
+        model = os.environ.get("HTK_OPENAI_MODEL", "gpt-5-mini")
+        images = Path(os.environ.get("HTK_RECEIPT_DIR", "receipts"))
+        return OpenAIReceiptReader(
+            httpx.Client(timeout=60.0), os.environ["OPENAI_API_KEY"], model, images
+        )
+    return SampleReceiptReader()
 
 
 def build_llm() -> LLM:
