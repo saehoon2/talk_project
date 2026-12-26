@@ -1,0 +1,53 @@
+name: check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      db:
+        image: pgvector/pgvector:pg17-trixie
+        env:
+          POSTGRES_DB: harnesstalk
+          POSTGRES_USER: htk_admin
+          POSTGRES_PASSWORD: ci-only-admin
+        ports:
+          - "5432:5432"
+        options: >-
+          --health-cmd "pg_isready -U htk_admin -d harnesstalk"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      QT_QPA_PLATFORM: offscreen
+      HTK_TEST_DSN: postgresql://auth_user:ci-only-auth@127.0.0.1:5432/harnesstalk
+      HTK_TEST_MESSAGING_DSN: postgresql://messaging_user:ci-only-messaging@127.0.0.1:5432/harnesstalk
+      HTK_TEST_AGENT_DSN: postgresql://agent_user:ci-only-agent@127.0.0.1:5432/harnesstalk
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      - name: 화면 라이브러리와 한글 글꼴
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libegl1 libgl1 libxkbcommon0 libdbus-1-3 libfontconfig1 fonts-nanum
+      - name: 계정·스키마·표 만들기
+        run: bash scripts/ci_db.sh
+        env:
+          PGHOST: 127.0.0.1
+          PGPASSWORD: ci-only-admin
+          POSTGRES_DB: harnesstalk
+          POSTGRES_USER: htk_admin
+          AUTH_DB_PASSWORD: ci-only-auth
+          MESSAGING_DB_PASSWORD: ci-only-messaging
+          AGENT_DB_PASSWORD: ci-only-agent
+      - run: uv sync --frozen
+      - run: make check
+      - run: make eval
