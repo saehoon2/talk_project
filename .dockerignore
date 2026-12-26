@@ -1,0 +1,12 @@
+.venv/
+**/__pycache__/
+.git/
+.env
+.keys/
+deploy/.env.prod
+deploy/keys/
+build/
+dist/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/

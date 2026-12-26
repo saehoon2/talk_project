@@ -1,0 +1,21 @@
+# Caddy: HTTPS 인증서를 스스로 받아 오고(Let's Encrypt), 주소 경로에 따라 안쪽 서버로 넘긴다.
+# 여기에 없는 경로(/notify, 업무도우미 서버의 /admin·/documents)는 밖에서 닿지 않는다.
+{$HTK_DOMAIN} {
+	encode gzip
+
+	handle /auth/* {
+		reverse_proxy auth:8001
+	}
+	handle /ws {
+		reverse_proxy message:8002
+	}
+	handle /conversations* {
+		reverse_proxy message:8002
+	}
+	handle /agent/* {
+		reverse_proxy agent:8003
+	}
+	handle {
+		reverse_proxy web:8004
+	}
+}

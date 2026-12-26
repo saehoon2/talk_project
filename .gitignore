@@ -8,3 +8,8 @@ __pycache__/
 .keys/
 *.pem
 receipts/
+# 5권: 배포 비밀값·키, 실행 파일 만들기 결과
+deploy/.env.prod
+deploy/keys/
+build/
+dist/

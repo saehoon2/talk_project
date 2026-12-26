@@ -1,0 +1,78 @@
+# EC2 한 대에 모두 올리는 배포 구성. 밖으로 열린 문은 Caddy(80·443) 하나뿐이다.
+# 실행(deploy 폴더에서): docker compose -f compose.prod.yml --env-file .env.prod up -d --build
+name: harnesstalk-prod
+
+x-app: &app
+  build:
+    context: ..
+    dockerfile: deploy/Dockerfile
+  image: harnesstalk:latest
+  env_file: .env.prod
+  restart: unless-stopped
+  depends_on:
+    db:
+      condition: service_healthy
+
+services:
+  db:
+    image: pgvector/pgvector:pg17-trixie
+    env_file: .env.prod
+    restart: unless-stopped
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ../infra/db/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  auth:
+    <<: *app
+    command: ["uvicorn", "--factory", "auth_service.main:build_app", "--host", "0.0.0.0", "--port", "8001", "--proxy-headers", "--forwarded-allow-ips", "*"]
+    volumes:
+      - ./keys:/app/.keys:ro  # 개인키는 인증 서버에만
+
+  message:
+    <<: *app
+    command: ["uvicorn", "--factory", "message_server.main:build_app", "--host", "0.0.0.0", "--port", "8002", "--proxy-headers", "--forwarded-allow-ips", "*"]
+    volumes:
+      - ./keys/public.pem:/app/.keys/public.pem:ro
+
+  agent:
+    <<: *app
+    command: ["uvicorn", "--factory", "agent_server.main:build_app", "--host", "0.0.0.0", "--port", "8003", "--proxy-headers", "--forwarded-allow-ips", "*"]
+    environment:
+      HTK_MESSAGE_URL: http://message:8002
+    volumes:
+      - ./keys/public.pem:/app/.keys/public.pem:ro
+
+  web:
+    <<: *app
+    command: ["uvicorn", "--factory", "web_portal.main:build_app", "--host", "0.0.0.0", "--port", "8004", "--proxy-headers", "--forwarded-allow-ips", "*"]
+    environment:
+      HTK_AUTH_URL: http://auth:8001
+      HTK_AGENT_URL: http://agent:8003
+      HTK_SECURE_COOKIE: "1"
+    volumes:
+      - ./keys/public.pem:/app/.keys/public.pem:ro
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    env_file: .env.prod
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    depends_on:
+      - auth
+      - message
+      - agent
+      - web
+
+volumes:
+  pgdata:
+  caddy_data:

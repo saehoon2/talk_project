@@ -22,6 +22,7 @@ dev = [
     "mypy>=1.19",
     "import-linter>=2.5",
     "fakeredis>=2.42.0",
+    "pyyaml>=6.0.5",
 ]
 
 [tool.uv]
