@@ -1,7 +1,18 @@
-"""웹 포털 시험. 진짜 인증 서버 앱을 네트워크 없이 붙이고, 브라우저처럼 폼을 보낸다."""
+"""웹 포털 시험. 진짜 인증·업무도우미 서버 앱을 네트워크 없이 붙이고, 브라우저처럼 폼을 보낸다."""
 
-import httpx
 import pytest
+from agent_server.api import create_app as create_agent_app
+from agent_server.brain import WorkRuleLLM
+from agent_server.core.agent.loop import Agent, describe
+from agent_server.core.agent.pending import MemoryPendingStore
+from agent_server.core.audit import MemoryAuditLog
+from agent_server.core.harness.runner import Harness
+from agent_server.core.notify import MemoryNotifier
+from agent_server.main import build_registry
+from agent_server.slices.approval.store import MemoryClaimStore
+from agent_server.slices.expense.receipt import SampleReceiptReader
+from agent_server.slices.policy_qa.clauses import CLAUSES
+from agent_server.slices.policy_qa.search import HashEmbedder, MemoryPolicyIndex
 from fastapi.testclient import TestClient
 from web_portal.app import create_app
 from web_portal.backend import Backend
@@ -9,8 +20,13 @@ from web_portal.backend import Backend
 
 @pytest.fixture
 def portal(auth_http: TestClient, public_key: bytes) -> TestClient:
-    agent = httpx.Client(base_url="http://agent.invalid")  # 이 STEP에서는 쓰지 않는다
-    return TestClient(create_app(Backend(auth_http, agent), public_key))
+    audit = MemoryAuditLog()
+    index = MemoryPolicyIndex(CLAUSES, HashEmbedder())
+    registry = build_registry(MemoryNotifier(), MemoryClaimStore(), index, SampleReceiptReader())
+    agent = Agent(WorkRuleLLM(), Harness(registry, audit), describe(registry), MemoryPendingStore())
+    agent_app = create_agent_app(public_key, agent)
+    backend = Backend(auth_http, TestClient(agent_app))
+    return TestClient(create_app(backend, public_key))
 
 
 def login(portal: TestClient, username: str) -> None:
@@ -27,7 +43,7 @@ def test_로그인하면_HttpOnly_쿠키를_주고_채팅_화면으로(portal: T
     cookie = resp.headers["set-cookie"]
     assert "htk_token=" in cookie and "HttpOnly" in cookie and "SameSite=lax" in cookie
     page = portal.get("/chat")
-    assert "kim님, 로그인했어요" in page.text
+    assert "업무도우미에게 말하기" in page.text
     assert "kim · 직원 · 영업팀" in page.text
 
 
@@ -35,3 +51,28 @@ def test_틀린_비밀번호는_이유를_보여_준다(portal: TestClient) -> N
     resp = portal.post("/login", data={"username": "kim", "password": "wrong-password"})
     assert resp.status_code == 401
     assert "아이디 또는 비밀번호가 올바르지 않습니다" in resp.text
+
+
+def test_말을_걸면_대화_조각만_돌려준다(portal: TestClient) -> None:
+    login(portal, "kim")
+    part = portal.post("/chat/send", data={"text": "출장 숙박비 한도가 얼마야?"})
+    assert part.text.lstrip().startswith('<div class="turn">')  # 화면 전체가 아니라 조각
+    assert "출장규정 제7조 2항" in part.text
+
+
+def test_확인_대기_버튼을_누르면_실행된다(portal: TestClient) -> None:
+    login(portal, "kim")
+    part = portal.post("/chat/send", data={"text": "어제 거래처 4명 점심 18만 원 r-1124 청구해 줘"})
+    assert "확인이 필요해요" in part.text
+    action = part.text.split('hx-post="/chat/actions/')[1].split("/")[0]
+    done = portal.post(f"/chat/actions/{action}/confirm")
+    assert "실행했어요" in done.text and "EX-0001" in done.text
+    again = portal.post(f"/chat/actions/{action}/confirm")
+    assert "확인할 작업이 없습니다" in again.text
+
+
+def test_글자는_HTML로_해석되지_않는다(portal: TestClient) -> None:
+    login(portal, "kim")
+    part = portal.post("/chat/send", data={"text": "<script>alert(1)</script>"})
+    assert "<script>alert(1)</script>" not in part.text  # 자동 이스케이프
+    assert "&lt;script&gt;" in part.text

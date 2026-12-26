@@ -7,6 +7,7 @@ from typing import Any
 
 import httpx
 from pydantic import ValidationError
+from shared.agent_api import ActionResult, ChatReply, ChatRequest
 from shared.auth_api import LoginRequest, TokenResponse
 
 
@@ -30,6 +31,18 @@ class Backend:
             raise BackendError("아이디 또는 비밀번호 형식이 맞지 않습니다", 422) from exc
         resp = _send(self._auth, "POST", "/auth/login", json=body.model_dump())
         return TokenResponse.model_validate(resp.json())
+
+    def chat(self, token: str, text: str) -> ChatReply:
+        body = ChatRequest(text=text).model_dump()
+        resp = _send(self._agent, "POST", "/agent/chat", token, json=body)
+        return ChatReply.model_validate(resp.json())
+
+    def confirm(self, token: str, action_id: str) -> ActionResult:
+        resp = _send(self._agent, "POST", f"/agent/actions/{action_id}/confirm", token)
+        return ActionResult.model_validate(resp.json())
+
+    def reject(self, token: str, action_id: str) -> None:
+        _send(self._agent, "POST", f"/agent/actions/{action_id}/reject", token)
 
 
 def _send(

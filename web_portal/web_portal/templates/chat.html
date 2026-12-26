@@ -1,5 +1,10 @@
 {% extends "base.html" %}
 {% block body %}
 <h2>업무도우미</h2>
-<p>{{ me.sub }}님, 로그인했어요. 대화 입력칸은 다음 STEP에서 붙입니다.</p>
+<p>예: “출장 숙박비 한도가 얼마야?” · “어제 거래처 4명 점심 18만 원 r-1124 청구해 줘” · “결재함 보여 줘”</p>
+<div id="turns">{% block turns %}{% endblock %}</div>
+<form hx-post="/chat/send" hx-target="#turns" hx-swap="beforeend" hx-on::after-request="this.reset()">
+  <input name="text" placeholder="업무도우미에게 말하기" style="width:75%" required>
+  <button>보내기</button>
+</form>
 {% endblock %}

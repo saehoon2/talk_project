@@ -1,0 +1,7 @@
+<div class="pending">
+  {% if error %}<span class="error">{{ error }}</span>
+  {% elif rejected %}취소했어요.
+  {% elif result.decision == "executed" %}실행했어요. {{ result.output }}
+  {% else %}<span class="error">{{ result.decision }}: {{ result.reason }}</span>
+  {% endif %}
+</div>

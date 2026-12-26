@@ -1,0 +1,16 @@
+<div class="turn">
+  <div class="me">나: {{ text }}</div>
+  {% if error %}
+  <div class="error">{{ error }}</div>
+  {% else %}
+  <div class="bot">업무도우미: {{ reply.reply }}</div>
+  {% if reply.pending %}
+  <div class="pending">
+    {{ "확인이 필요해요" if reply.pending.decision == "need_confirm" else "담당자 결정이 필요해요" }}:
+    <code>{{ reply.pending.tool }}</code> {{ reply.pending.args }}
+    <button hx-post="/chat/actions/{{ reply.pending.action_id }}/confirm" hx-target="closest .pending" hx-swap="outerHTML">확인하고 실행</button>
+    <button hx-post="/chat/actions/{{ reply.pending.action_id }}/reject" hx-target="closest .pending" hx-swap="outerHTML">취소</button>
+  </div>
+  {% endif %}
+  {% endif %}
+</div>

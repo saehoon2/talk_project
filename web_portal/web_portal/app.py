@@ -95,4 +95,29 @@ def create_app(backend: Backend, public_key_pem: bytes, secure_cookie: bool = Fa
             return to_login()
         return page(request, "chat.html", who)
 
+    @app.post("/chat/send", response_model=None)
+    def send(request: Request, text: Annotated[str, Form()]) -> Response:
+        who = viewer(request)
+        if who is None:
+            return page(request, "_expired.html", None)
+        try:
+            reply = backend.chat(who.token, text)
+        except BackendError as exc:
+            return page(request, "_turn.html", who, text=text, error=str(exc))
+        return page(request, "_turn.html", who, text=text, reply=reply)
+
+    @app.post("/chat/actions/{action_id}/{kind}", response_model=None)
+    def act(request: Request, action_id: str, kind: str) -> Response:
+        who = viewer(request)
+        if who is None:
+            return page(request, "_expired.html", None)
+        try:
+            if kind == "confirm":
+                result = backend.confirm(who.token, action_id)
+                return page(request, "_result.html", who, result=result)
+            backend.reject(who.token, action_id)
+        except BackendError as exc:
+            return page(request, "_result.html", who, error=str(exc))
+        return page(request, "_result.html", who, rejected=True)
+
     return app
