@@ -1,0 +1,85 @@
+"""결재 문서화(v1.1) 시험: 결재가 끝나면 문서가 생기고, 같은 내용이면 같은 지문이 나온다."""
+
+from datetime import UTC, datetime
+
+from agent_server.core.audit import MemoryAuditLog
+from agent_server.core.jobs import InlineJobQueue, ThreadJobQueue
+from agent_server.core.notify import MemoryNotifier
+from agent_server.main import document_hook
+from agent_server.slices.approval.store import Claim, MemoryClaimStore
+from agent_server.slices.approval.workflow import ApprovalService
+from agent_server.slices.documents.render import render_document
+from agent_server.slices.documents.service import DocumentService, sha256
+from agent_server.slices.documents.store import DecidedClaim, HistoryLine, MemoryDocumentStore
+
+AT = datetime(2026, 12, 7, 5, 30, tzinfo=UTC)
+CLAIM = DecidedClaim(
+    "EX-0001",
+    "kim",
+    "영업팀",
+    "meal",
+    180_000,
+    "",
+    False,
+    "approved",
+    AT,
+    (HistoryLine(AT, "submit", "kim", "", "submitted", ""),),
+)
+
+
+def test_같은_청구로_만들면_바이트까지_같은_PDF() -> None:
+    first, second = render_document("DOC-0001", CLAIM), render_document("DOC-0001", CLAIM)
+    assert first.startswith(b"%PDF")
+    assert sha256(first) == sha256(second)
+    other = DecidedClaim(**{**vars(CLAIM), "amount": 180_001})
+    assert sha256(render_document("DOC-0001", other)) != sha256(first)  # 1원만 달라도 다른 지문
+
+
+def test_문서를_만들면_감사_로그에_지문이_남고_두_번_만들지_않는다() -> None:
+    audit, store = MemoryAuditLog(), MemoryDocumentStore()
+    service = DocumentService(store, audit, InlineJobQueue())
+    service.claim_decided(CLAIM)
+    service.claim_decided(CLAIM)  # 같은 알림이 두 번 와도
+    document = store.get("DOC-0001")
+    assert document is not None
+    assert [r.tool for r in audit.records] == ["make_document"]
+    assert audit.records[0].args["sha256"] == document.sha256 == sha256(document.pdf)
+
+
+def test_결재가_끝나면_조립_지점을_거쳐_문서가_생긴다() -> None:
+    store = MemoryDocumentStore()
+    queue = ThreadJobQueue()  # 실제 서버와 같은 일꾼 스레드
+    documents = DocumentService(store, MemoryAuditLog(), queue)
+    claims = MemoryClaimStore()
+    service = ApprovalService(claims, MemoryNotifier(), document_hook(documents))
+    service.submit(
+        user_id="kim",
+        dept="영업팀",
+        category="meal",
+        amount=180_000,
+        receipt_id="r-1124",
+        exception=False,
+        reason="",
+    )
+    assert store.get("DOC-0001") is None  # 아직 결재 전
+    service.decide("EX-0001", 1, "approve", actor="lee", role="team_lead", dept="영업팀")
+    queue.join()  # 일꾼이 PDF를 다 만들 때까지 기다림
+    document = store.get("DOC-0001")
+    assert document is not None
+    assert [h.action for h in document.claim.history] == ["submit", "approve"]
+
+
+def test_반려도_문서가_되고_진행_중인_결재는_아니다() -> None:
+    store = MemoryDocumentStore()
+    documents = DocumentService(store, MemoryAuditLog(), InlineJobQueue())
+    claims = MemoryClaimStore()
+    service = ApprovalService(claims, MemoryNotifier(), document_hook(documents))
+    claims.add(Claim("", "kim", "영업팀", "hotel", 210_000, "r-hotel", True, "행사 기간"))
+    claims.add(Claim("", "kim", "영업팀", "meal", 50_000, "r-1", False, ""))
+    service.decide("EX-0001", 1, "approve", actor="lee", role="team_lead", dept="영업팀")
+    service.decide(
+        "EX-0002", 1, "reject", actor="lee", role="team_lead", dept="영업팀", comment="중복"
+    )
+    assert store.get("DOC-0001") is None  # 예외 건은 재무 심사가 남음 → 아직 문서 아님
+    rejected = store.get("DOC-0002")
+    assert rejected is not None and rejected.claim.status == "rejected"

@@ -23,7 +23,9 @@ pytestmark = pytest.mark.skipif(not DSN, reason="HTK_TEST_AGENT_DSN이 없어 DB
 def clean() -> None:
     assert DSN is not None
     with psycopg.connect(DSN) as conn:
-        conn.execute("TRUNCATE approval_history, expense_claims, policy_chunks RESTART IDENTITY")
+        conn.execute(
+            "TRUNCATE approval_history, expense_claims, policy_chunks RESTART IDENTITY CASCADE"
+        )
 
 
 def test_pgvector_검색은_메모리_색인과_같은_답() -> None:

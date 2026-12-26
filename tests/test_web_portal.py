@@ -8,9 +8,12 @@ from agent_server.core.agent.loop import Agent, describe
 from agent_server.core.agent.pending import MemoryPendingStore
 from agent_server.core.audit import MemoryAuditLog
 from agent_server.core.harness.runner import Harness
+from agent_server.core.jobs import InlineJobQueue
 from agent_server.core.notify import MemoryNotifier
-from agent_server.main import build_registry
+from agent_server.main import build_registry, document_hook
 from agent_server.slices.approval.store import MemoryClaimStore
+from agent_server.slices.documents.service import DocumentService
+from agent_server.slices.documents.store import MemoryDocumentStore
 from agent_server.slices.expense.receipt import SampleReceiptReader
 from agent_server.slices.policy_qa.clauses import CLAUSES
 from agent_server.slices.policy_qa.search import HashEmbedder, MemoryPolicyIndex
@@ -22,11 +25,14 @@ from web_portal.backend import Backend
 @pytest.fixture
 def portal(auth_http: TestClient, public_key: bytes) -> TestClient:
     audit = MemoryAuditLog()
+    documents = DocumentService(MemoryDocumentStore(), audit, InlineJobQueue())
     index = MemoryPolicyIndex(CLAUSES, HashEmbedder())
-    registry = build_registry(MemoryNotifier(), MemoryClaimStore(), index, SampleReceiptReader())
+    registry = build_registry(
+        MemoryNotifier(), MemoryClaimStore(), index, SampleReceiptReader(), document_hook(documents)
+    )
     agent = Agent(WorkRuleLLM(), Harness(registry, audit), describe(registry), MemoryPendingStore())
     agent_app = create_agent_app(public_key, agent)
-    agent_app.include_router(create_admin_router(public_key, audit))
+    agent_app.include_router(create_admin_router(public_key, audit, documents))
     backend = Backend(auth_http, TestClient(agent_app))
     return TestClient(create_app(backend, public_key))
 

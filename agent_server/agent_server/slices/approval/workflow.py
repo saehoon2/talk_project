@@ -4,6 +4,7 @@
 """
 
 import contextlib
+from collections.abc import Callable
 from typing import Any, Literal
 
 from agent_server.core.notify import Notifier, NotifyError
@@ -17,6 +18,10 @@ from agent_server.slices.approval.store import (
 
 TEAM_LEADS = {"영업팀": "lee"}  # 가상회사 조직도 (부서 → 팀장). 실제로는 인사 정보에서 가져온다
 FINANCE_REVIEWER = "park"
+FINAL: tuple[Status, ...] = ("approved", "rejected")  # 결재가 끝난 상태
+
+# 결재가 끝났을 때 부를 함수 (v1.1 결재 문서화). 이 슬라이스는 그 함수가 무엇을 하는지 모른다
+OnFinal = Callable[[Claim, list[HistoryEntry]], None]
 
 
 class ApprovalError(Exception):
@@ -38,9 +43,12 @@ def summary(claim: Claim) -> dict[str, Any]:
 
 
 class ApprovalService:
-    def __init__(self, store: ClaimStore, notifier: Notifier) -> None:
+    def __init__(
+        self, store: ClaimStore, notifier: Notifier, on_final: OnFinal | None = None
+    ) -> None:
         self._store = store
         self._notifier = notifier
+        self._on_final = on_final
 
     # ── 경비 슬라이스가 쓰는 창구 (ClaimDesk 약속) ─────────────
     def submit(
@@ -113,6 +121,8 @@ class ApprovalService:
         )  # 버전이 다르면 ConflictError
         self._record(changed, action, actor, claim.status, comment)
         self._announce(changed)
+        if changed.status in FINAL and self._on_final is not None:
+            self._on_final(changed, self._store.history(claim_no))
         return summary(changed)
 
     def history(self, claim_no: str) -> list[HistoryEntry]:

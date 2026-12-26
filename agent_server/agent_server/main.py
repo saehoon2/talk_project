@@ -19,6 +19,7 @@ from agent_server.core.audit import MemoryAuditLog
 from agent_server.core.guard import BudgetLLM, Counter, MemoryCounter, RateLimiter, RedisCounter
 from agent_server.core.harness.registry import ToolRegistry
 from agent_server.core.harness.runner import Harness
+from agent_server.core.jobs import ThreadJobQueue
 from agent_server.core.llm.base import LLM
 from agent_server.core.llm.openai_llm import OpenAILLM
 from agent_server.core.llm.traced import TracedLLM
@@ -28,9 +29,17 @@ from agent_server.notifier_http import HttpNotifier
 from agent_server.pg_store import PostgresAuditLog, PostgresPendingStore
 from agent_server.slices.approval import tools as approval
 from agent_server.slices.approval.pg_store import PostgresClaimStore
-from agent_server.slices.approval.store import ClaimStore, MemoryClaimStore
-from agent_server.slices.approval.workflow import ApprovalService
+from agent_server.slices.approval.store import Claim, ClaimStore, HistoryEntry, MemoryClaimStore
+from agent_server.slices.approval.workflow import ApprovalService, OnFinal
 from agent_server.slices.demo import tools as demo
+from agent_server.slices.documents.pg_store import PostgresDocumentStore
+from agent_server.slices.documents.service import DocumentService
+from agent_server.slices.documents.store import (
+    DecidedClaim,
+    DocumentStore,
+    HistoryLine,
+    MemoryDocumentStore,
+)
 from agent_server.slices.expense import tools as expense
 from agent_server.slices.expense.reader_openai import OpenAIReceiptReader
 from agent_server.slices.expense.receipt import ReceiptReader, SampleReceiptReader
@@ -54,23 +63,28 @@ def build_app() -> FastAPI:
     pending: PendingStore
     claims: ClaimStore
     index: PolicyIndex
+    documents_store: DocumentStore
     embedder = build_embedder()
     if dsn:
         audit = PostgresAuditLog(dsn)
         pending = PostgresPendingStore(dsn)
         claims = PostgresClaimStore(dsn)
         index = PostgresPolicyIndex(dsn, embedder)  # 조항은 scripts/index_policies.py로 넣는다
+        documents_store = PostgresDocumentStore(dsn)
     else:
         audit = MemoryAuditLog()
         pending = MemoryPendingStore()
         claims = MemoryClaimStore()
         index = MemoryPolicyIndex(CLAUSES, embedder)
+        documents_store = MemoryDocumentStore()
 
     message_url = os.environ.get("HTK_MESSAGE_URL", "http://127.0.0.1:8002")
     notify_key = os.environ.get("HTK_NOTIFY_KEY", "")
     notifier = HttpNotifier(httpx.Client(base_url=message_url, timeout=5.0), notify_key)
 
-    registry = build_registry(notifier, claims, index, build_reader())
+    documents = DocumentService(documents_store, audit, ThreadJobQueue())
+    on_final = document_hook(documents)
+    registry = build_registry(notifier, claims, index, build_reader(), on_final)
     counter = build_counter()
     llm = build_llm()
     daily_calls = int(os.environ.get("HTK_DAILY_LLM_CALLS", "0"))  # 0 = 한도 없음
@@ -79,21 +93,50 @@ def build_app() -> FastAPI:
     agent = Agent(llm, Harness(registry, audit), describe(registry), pending)
     limit = int(os.environ.get("HTK_RATE_LIMIT", "20"))  # 한 사람이 1분에 보낼 수 있는 말 수
     app = create_app(public_key, agent, RateLimiter(counter, limit, 60))
-    app.include_router(create_admin_router(public_key, audit))
+    app.include_router(create_admin_router(public_key, audit, documents))
     return app
 
 
 def build_registry(
-    notifier: Notifier, claims: ClaimStore, index: PolicyIndex, reader: ReceiptReader
+    notifier: Notifier,
+    claims: ClaimStore,
+    index: PolicyIndex,
+    reader: ReceiptReader,
+    on_final: OnFinal | None = None,
 ) -> ToolRegistry:
     """슬라이스를 꽂는 곳. 경비 슬라이스의 제출 창구로 결재 슬라이스의 서비스를 넘겨 둘을 잇는다."""
     registry = ToolRegistry()
-    desk = ApprovalService(claims, notifier)
+    desk = ApprovalService(claims, notifier, on_final)
     demo.register(registry, notifier)
     policy_qa.register(registry, index)
     expense.register(registry, reader, desk)
     approval.register(registry, desk)
     return registry
+
+
+def document_hook(documents: DocumentService) -> OnFinal:
+    """결재 슬라이스의 청구·이력을 문서 슬라이스의 형식으로 바꿔 넘긴다 (두 슬라이스를 잇는 곳)."""
+
+    def on_final(claim: Claim, history: list[HistoryEntry]) -> None:
+        lines = tuple(
+            HistoryLine(h.at, h.action, h.actor, h.from_status, h.to_status, h.comment)
+            for h in history
+        )
+        decided = DecidedClaim(
+            claim.claim_no,
+            claim.user_id,
+            claim.dept,
+            claim.category,
+            claim.amount,
+            claim.reason,
+            claim.exception,
+            claim.status,
+            lines[-1].at,
+            lines,
+        )
+        documents.claim_decided(decided)
+
+    return on_final
 
 
 def build_counter() -> Counter:

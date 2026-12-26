@@ -103,4 +103,5 @@ modules = [
     "agent_server.slices.policy_qa",
     "agent_server.slices.expense",
     "agent_server.slices.approval",
+    "agent_server.slices.documents",
 ]
