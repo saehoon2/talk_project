@@ -95,3 +95,22 @@ def test_감사_로그는_관리자만(portal: TestClient) -> None:
     page = portal.get("/admin/audit", params={"user_id": "kim"})
     assert "denied" in page.text
     assert "등록되지 않은 도구" in page.text
+
+
+def test_결재가_끝나면_문서함에_문서가_생긴다(portal: TestClient) -> None:
+    login(portal, "kim")
+    part = portal.post("/chat/send", data={"text": "어제 거래처 4명 점심 18만 원 r-1124 청구해 줘"})
+    portal.post(f"/chat/actions/{part.text.split('/chat/actions/')[1].split('/')[0]}/confirm")
+    portal.post("/logout")
+    login(portal, "lee")
+    part = portal.post("/chat/send", data={"text": "EX-0001 승인해 줘"})
+    portal.post(f"/chat/actions/{part.text.split('/chat/actions/')[1].split('/')[0]}/confirm")
+    portal.post("/logout")
+    login(portal, "park")
+    page = portal.get("/admin/documents", params={"status": "approved"})
+    assert "DOC-0001" in page.text and "180,000원" in page.text
+    pdf = portal.get("/documents/DOC-0001.pdf")
+    assert pdf.headers["content-type"] == "application/pdf"
+    assert pdf.content.startswith(b"%PDF")
+    csv = portal.get("/admin/documents/export", params={"format": "csv"})
+    assert "DOC-0001" in csv.text

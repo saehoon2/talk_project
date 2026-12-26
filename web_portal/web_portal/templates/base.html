@@ -27,6 +27,7 @@
     {% if me %}
       <a href="/chat">업무도우미</a>
       {% if me.role == "admin" %}<a href="/admin/audit">감사 로그</a>{% endif %}
+      {% if me.role in ("finance", "admin") %}<a href="/admin/documents">결재 문서함</a>{% endif %}
       <span style="margin-left:auto">{{ me.sub }} · {{ role_names.get(me.role, me.role) }} · {{ me.dept }}</span>
       <form method="post" action="/logout"><button>로그아웃</button></form>
     {% endif %}

@@ -1,4 +1,4 @@
-"""PostgreSQL에 결재 문서를 저장한다. MemoryDocumentStore와 같은 약속을 지킨다."""
+"""PostgreSQL에 결재 문서와 일괄 출력 기록을 저장한다. MemoryDocumentStore와 같은 약속을 지킨다."""
 
 from datetime import datetime
 from typing import Any
@@ -7,7 +7,15 @@ import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from agent_server.slices.documents.store import DecidedClaim, Document, HistoryLine
+from agent_server.slices.documents.store import (
+    DecidedClaim,
+    Document,
+    ExportRecord,
+    Filters,
+    HistoryLine,
+)
+
+DAY = "(decided_at AT TIME ZONE 'Asia/Seoul')::date"  # 결재한 날 (한국 날짜)
 
 
 def _claim_json(claim: DecidedClaim) -> dict[str, Any]:
@@ -56,6 +64,42 @@ class PostgresDocumentStore:
                 (doc_no,),
             ).fetchone()
         return None if row is None else _document(row)
+
+    def search(self, filters: Filters) -> list[Document]:
+        with psycopg.connect(self._dsn, row_factory=dict_row) as conn:
+            rows = conn.execute(
+                "SELECT doc_no, claim, sha256, pdf FROM approval_documents"
+                f" WHERE (%(f)s::date IS NULL OR {DAY} >= %(f)s)"
+                f" AND (%(t)s::date IS NULL OR {DAY} <= %(t)s)"
+                " AND (%(dept)s = '' OR dept = %(dept)s)"
+                " AND (%(cat)s = '' OR category = %(cat)s)"
+                " AND (%(status)s = '' OR status = %(status)s)"
+                " ORDER BY doc_no",
+                {
+                    "f": filters.date_from,
+                    "t": filters.date_to,
+                    "dept": filters.dept,
+                    "cat": filters.category,
+                    "status": filters.status,
+                },
+            ).fetchall()
+        return [_document(row) for row in rows]
+
+    def add_export(self, record: ExportRecord) -> None:
+        with psycopg.connect(self._dsn) as conn:
+            conn.execute(
+                "INSERT INTO document_exports (actor, role, filters, doc_nos, fmt, sha256, at)"
+                " VALUES (%s, %s, %s, %s, %s, %s, %s)",
+                (
+                    record.actor,
+                    record.role,
+                    Jsonb(record.filters),
+                    record.doc_nos,
+                    record.fmt,
+                    record.sha256,
+                    record.at,
+                ),
+            )
 
 
 def _document(row: dict[str, Any]) -> Document:

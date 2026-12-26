@@ -8,9 +8,15 @@ from agent_server.core.notify import MemoryNotifier
 from agent_server.main import document_hook
 from agent_server.slices.approval.store import Claim, MemoryClaimStore
 from agent_server.slices.approval.workflow import ApprovalService
+from agent_server.slices.documents.bundle import to_csv
 from agent_server.slices.documents.render import render_document
 from agent_server.slices.documents.service import DocumentService, sha256
-from agent_server.slices.documents.store import DecidedClaim, HistoryLine, MemoryDocumentStore
+from agent_server.slices.documents.store import (
+    DecidedClaim,
+    Filters,
+    HistoryLine,
+    MemoryDocumentStore,
+)
 
 AT = datetime(2026, 12, 7, 5, 30, tzinfo=UTC)
 CLAIM = DecidedClaim(
@@ -83,3 +89,14 @@ def test_반려도_문서가_되고_진행_중인_결재는_아니다() -> None:
     assert store.get("DOC-0001") is None  # 예외 건은 재무 심사가 남음 → 아직 문서 아님
     rejected = store.get("DOC-0002")
     assert rejected is not None and rejected.claim.status == "rejected"
+
+
+def test_기간_부서_상태로_찾고_CSV로() -> None:
+    store = MemoryDocumentStore()
+    service = DocumentService(store, MemoryAuditLog(), InlineJobQueue())
+    service.claim_decided(CLAIM)
+    day = AT.date()  # 05:30 UTC = 한국 14:30, 같은 날
+    assert len(store.search(Filters(date_from=day, date_to=day, dept="영업팀"))) == 1
+    assert store.search(Filters(status="rejected")) == []
+    lines = to_csv(store.search(Filters())).splitlines()
+    assert lines[1].startswith("DOC-0001,EX-0001,kim,영업팀,meal,180000,approved,2026-12-07 14:30,")

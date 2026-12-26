@@ -8,9 +8,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import FastAPI, Form, Request, Response
+from fastapi import FastAPI, Form, Query, Request, Response
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
+from shared.admin_api import DocumentQuery
 from shared.claims import TokenClaims
 
 from web_portal.backend import Backend, BackendError
@@ -20,6 +21,7 @@ TEMPLATES = Jinja2Templates(directory=Path(__file__).parent / "templates")
 COOKIE = "htk_token"
 ROLE_NAMES = {"employee": "직원", "team_lead": "팀장", "finance": "재무", "admin": "관리자"}
 ADMIN_ONLY = {"admin"}
+DOCUMENT_ROLES = {"finance", "admin"}
 
 
 @dataclass(frozen=True)
@@ -130,5 +132,36 @@ def create_app(backend: Backend, public_key_pem: bytes, secure_cookie: bool = Fa
             return page(request, "forbidden.html", who)
         rows = backend.audit(who.token, user_id, decision)
         return page(request, "audit.html", who, rows=rows, user_id=user_id, decision=decision)
+
+    @app.get("/admin/documents", response_model=None)
+    def documents_page(request: Request, query: Annotated[DocumentQuery, Query()]) -> Response:
+        who = viewer(request)
+        if who is None:
+            return to_login()
+        if who.claims.role not in DOCUMENT_ROLES:
+            return page(request, "forbidden.html", who)
+        rows = backend.documents(who.token, query)
+        params = request.url.query  # 같은 검색 조건으로 내려받기 링크를 만든다
+        return page(request, "documents.html", who, rows=rows, query=query, params=params)
+
+    @app.get("/admin/documents/export", response_model=None)
+    def export(request: Request) -> Response:
+        return passthrough(request, "/admin/documents/export", dict(request.query_params))
+
+    @app.get("/documents/{doc_no}.pdf", response_model=None)
+    def document_pdf(request: Request, doc_no: str) -> Response:
+        return passthrough(request, f"/documents/{doc_no}.pdf", None)
+
+    def passthrough(request: Request, url: str, params: dict[str, str] | None) -> Response:
+        """업무도우미 서버가 만든 파일(PDF·CSV)을 그대로 넘긴다. 권한 검사는 그 서버가 한다."""
+        who = viewer(request)
+        if who is None:
+            return to_login()
+        try:
+            resp = backend.download(who.token, url, params)
+        except BackendError as exc:
+            return Response(str(exc), status_code=exc.status or 502, media_type="text/plain")
+        headers = {"Content-Disposition": resp.headers.get("content-disposition", "")}
+        return Response(resp.content, media_type=resp.headers["content-type"], headers=headers)
 
     return app

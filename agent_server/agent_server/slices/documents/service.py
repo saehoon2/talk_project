@@ -4,17 +4,34 @@ PDF 만들기는 시간이 걸리므로 작업 큐로 넘기고, 결재 요청�
 """
 
 import hashlib
+from dataclasses import dataclass
+from datetime import UTC, datetime
 
 from agent_server.core.audit import AuditLog, AuditRecord
 from agent_server.core.jobs import JobQueue
+from agent_server.slices.documents.bundle import bundle_pdf, to_csv
 from agent_server.slices.documents.render import render_document
-from agent_server.slices.documents.store import DecidedClaim, Document, DocumentStore
+from agent_server.slices.documents.store import (
+    DecidedClaim,
+    Document,
+    DocumentStore,
+    ExportRecord,
+    Filters,
+)
 
+EXPORT_ROLES = {"finance", "admin"}  # 일괄 출력은 재무·관리자만
 VIEW_ROLES = {"finance", "admin"}  # 문서 한 장은 본인·같은 부서 팀장·재무·관리자
 
 
 class DocumentAccessError(Exception):
-    """이 사람은 이 문서를 볼 수 없음."""
+    """이 사람은 이 문서(또는 일괄 출력)를 볼 수 없음."""
+
+
+@dataclass(frozen=True)
+class ExportFile:
+    content: bytes
+    media_type: str
+    filename: str
 
 
 def doc_no_for(claim_no: str) -> str:
@@ -60,6 +77,30 @@ class DocumentService:
             raise DocumentAccessError(doc_no)
         return document
 
+    def search(self, filters: Filters, role: str) -> list[Document]:
+        if role not in EXPORT_ROLES:
+            raise DocumentAccessError("결재 문서함은 재무·관리자만 볼 수 있습니다")
+        return self._store.search(filters)
+
+    def export(self, filters: Filters, fmt: str, actor: str, role: str) -> ExportFile:
+        docs = self.search(filters, role)
+        now = datetime.now(UTC)
+        if fmt == "csv":
+            data = to_csv(docs).encode()
+            file = ExportFile(data, "text/csv; charset=utf-8", "documents.csv")
+        else:
+            data = bundle_pdf(docs, _describe(filters), now)
+            file = ExportFile(data, "application/pdf", "documents.pdf")
+        doc_nos = [d.doc_no for d in docs]
+        digest = sha256(data)
+        self._store.add_export(
+            ExportRecord(actor, role, _plain(filters), doc_nos, fmt, digest, now)
+        )
+        self._record(
+            "export_documents", ",".join(doc_nos), {"fmt": fmt, "sha256": digest}, actor, role
+        )
+        return file
+
     def _record(
         self,
         tool: str,
@@ -80,3 +121,11 @@ class DocumentService:
                 {"target": target, **args},
             )
         )
+
+
+def _plain(filters: Filters) -> dict[str, str]:
+    return {k: str(v) for k, v in vars(filters).items() if v not in (None, "")}
+
+
+def _describe(filters: Filters) -> str:
+    return ", ".join(f"{k}={v}" for k, v in _plain(filters).items()) or "전체"

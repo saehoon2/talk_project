@@ -7,7 +7,7 @@ from typing import Any
 
 import httpx
 from pydantic import ValidationError
-from shared.admin_api import AuditRow
+from shared.admin_api import AuditRow, DocumentQuery, DocumentRow
 from shared.agent_api import ActionResult, ChatReply, ChatRequest
 from shared.auth_api import LoginRequest, TokenResponse
 
@@ -49,6 +49,22 @@ class Backend:
         params = {"user_id": user_id, "decision": decision}
         resp = _send(self._agent, "GET", "/admin/audit", token, params=params)
         return [AuditRow.model_validate(row) for row in resp.json()]
+
+    def documents(self, token: str, query: DocumentQuery) -> list[DocumentRow]:
+        params = _query_params(query)
+        resp = _send(self._agent, "GET", "/admin/documents", token, params=params)
+        return [DocumentRow.model_validate(row) for row in resp.json()]
+
+    def download(
+        self, token: str, url: str, params: dict[str, str] | None = None
+    ) -> httpx.Response:
+        """PDF·CSV처럼 그대로 넘겨줄 파일. 응답(내용·형식·파일 이름)을 통째로 돌려준다."""
+        return _send(self._agent, "GET", url, token, params=params)
+
+
+def _query_params(query: DocumentQuery) -> dict[str, str]:
+    """검색 조건 중 채운 칸만 쿼리 매개변수로 (날짜는 2026-12-07 모양의 글자로)."""
+    return {k: str(v) for k, v in query.model_dump().items() if v not in (None, "")}
 
 
 def _send(

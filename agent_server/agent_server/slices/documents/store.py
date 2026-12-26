@@ -1,10 +1,10 @@
-"""결재 문서 저장소. 추가만 한다(고치기·지우기 없음)."""
+"""결재 문서와 일괄 출력 기록의 저장소. 둘 다 추가만 한다(고치기·지우기 없음)."""
 
-from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
-from typing import Protocol
+from dataclasses import dataclass, field
+from datetime import UTC, date, datetime, timedelta, timezone
+from typing import Any, Protocol
 
-KST = timezone(timedelta(hours=9))  # 문서에는 한국 시각으로 적는다 (DB에는 UTC로 저장)
+KST = timezone(timedelta(hours=9))  # 기간 검색은 한국 날짜로 (DB에는 UTC로 저장)
 
 
 @dataclass(frozen=True)
@@ -41,18 +41,60 @@ class Document:
     pdf: bytes
 
 
+@dataclass(frozen=True)
+class ExportRecord:
+    actor: str
+    role: str
+    filters: dict[str, Any]
+    doc_nos: list[str]
+    fmt: str  # pdf · csv
+    sha256: str
+    at: datetime = field(default_factory=lambda: datetime.now(UTC))
+
+
+@dataclass(frozen=True)
+class Filters:
+    date_from: date | None = None
+    date_to: date | None = None
+    dept: str = ""
+    category: str = ""
+    status: str = ""
+
+    def match(self, claim: DecidedClaim) -> bool:
+        day = claim.decided_at.astimezone(KST).date()
+        return (
+            (self.date_from is None or day >= self.date_from)
+            and (self.date_to is None or day <= self.date_to)
+            and (not self.dept or claim.dept == self.dept)
+            and (not self.category or claim.category == self.category)
+            and (not self.status or claim.status == self.status)
+        )
+
+
 class DocumentStore(Protocol):
     def add(self, document: Document) -> None: ...
 
     def get(self, doc_no: str) -> Document | None: ...
 
+    def search(self, filters: Filters) -> list[Document]: ...
+
+    def add_export(self, record: ExportRecord) -> None: ...
+
 
 class MemoryDocumentStore:
     def __init__(self) -> None:
         self._docs: dict[str, Document] = {}
+        self.exports: list[ExportRecord] = []
 
     def add(self, document: Document) -> None:
         self._docs.setdefault(document.doc_no, document)  # 같은 번호는 처음 것을 그대로 둔다
 
     def get(self, doc_no: str) -> Document | None:
         return self._docs.get(doc_no)
+
+    def search(self, filters: Filters) -> list[Document]:
+        found = [d for d in self._docs.values() if filters.match(d.claim)]
+        return sorted(found, key=lambda d: d.doc_no)
+
+    def add_export(self, record: ExportRecord) -> None:
+        self.exports.append(record)

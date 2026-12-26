@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block body %}
+<h2>결재 문서함</h2>
+<form method="get">
+  <input type="date" name="date_from" value="{{ query.date_from or '' }}"> ~
+  <input type="date" name="date_to" value="{{ query.date_to or '' }}">
+  <input name="dept" placeholder="부서" value="{{ query.dept }}" size="8">
+  <input name="category" placeholder="종류(meal·taxi·hotel)" value="{{ query.category }}" size="14">
+  <select name="status">
+    <option value="">상태 전체</option>
+    <option value="approved" {{ "selected" if query.status == "approved" else "" }}>승인</option>
+    <option value="rejected" {{ "selected" if query.status == "rejected" else "" }}>반려</option>
+  </select>
+  <button>찾기</button>
+</form>
+<p>{{ rows|length }}건 ·
+  <a href="/admin/documents/export?format=pdf&{{ params }}">합본 PDF 내려받기</a> ·
+  <a href="/admin/documents/export?format=csv&{{ params }}">CSV 내려받기</a></p>
+<table>
+  <tr><th>문서 번호</th><th>청구</th><th>신청자</th><th>부서</th><th>종류</th><th>금액</th><th>결과</th><th>결재 시각</th><th>지문(앞 12자)</th></tr>
+  {% for d in rows %}
+  <tr><td><a href="/documents/{{ d.doc_no }}.pdf">{{ d.doc_no }}</a></td><td>{{ d.claim_no }}</td><td>{{ d.user_id}}</td>
+      <td>{{ d.dept }}</td><td>{{ d.category }}</td><td>{{ "{:,}".format(d.amount) }}원</td>
+      <td>{{ "승인" if d.status == "approved" else "반려" }}</td>
+      <td>{{ d.decided_at.astimezone().strftime("%Y-%m-%d %H:%M") }}</td><td><code>{{ d.sha256[:12] }}</code></td></tr>
+  {% endfor %}
+</table>
+{% endblock %}

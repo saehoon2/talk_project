@@ -1,4 +1,4 @@
-"""관리 창구 시험: 감사 로그(관리자), 결재 문서(본인·같은 부서 팀장·재무·관리자)."""
+"""관리 창구 시험: 감사 로그(관리자), 결재 문서(본인·팀장·재무·관리자), 문서함·일괄 출력."""
 
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -80,3 +80,23 @@ def test_남의_문서는_403(
 ) -> None:
     parts[2].claim_decided(decided("EX-0003", "lee"))  # 팀장 lee의 청구 → 직원 kim은 못 봄
     assert http.get("/documents/DOC-0003.pdf", headers=bearer(token_for("kim"))).status_code == 403
+
+
+def test_문서함과_일괄_출력은_재무_관리자만(
+    http: TestClient,
+    token_for: Callable[[str], str],
+    parts: tuple[MemoryAuditLog, MemoryDocumentStore, DocumentService],
+) -> None:
+    assert http.get("/admin/documents", headers=bearer(token_for("kim"))).status_code == 403
+    park = bearer(token_for("park"))
+    rows = http.get("/admin/documents", params={"status": "rejected"}, headers=park).json()
+    assert [r["doc_no"] for r in rows] == ["DOC-0002"]
+    pdf = http.get("/admin/documents/export", params={"format": "pdf"}, headers=park)
+    assert pdf.headers["content-disposition"] == 'attachment; filename="documents.pdf"'
+    assert pdf.content.count(b"/Type /Page\n") == 3  # 목차 1쪽 + 문서 2쪽
+    csv = http.get(
+        "/admin/documents/export", params={"format": "csv", "dept": "영업팀"}, headers=park
+    )
+    assert csv.text.splitlines()[0].startswith("\ufeff문서 번호")
+    assert parts[1].exports[-1].doc_nos == ["DOC-0001", "DOC-0002"]  # 누가 무엇을 내려받았나 기록
+    assert parts[0].records[-1].tool == "export_documents"
