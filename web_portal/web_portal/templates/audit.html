@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block body %}
+<h2>감사 로그</h2>
+<form method="get">
+  <input name="user_id" placeholder="사용자" value="{{ user_id }}">
+  <select name="decision">
+    <option value="">결과 전체</option>
+    {% for d in ["executed", "drafted", "need_confirm", "need_human", "denied", "failed"] %}
+    <option value="{{ d }}" {{ "selected" if d == decision else "" }}>{{ d }}</option>
+    {% endfor %}
+  </select>
+  <button>찾기</button>
+</form>
+<p>{{ rows|length }}건 (최근 것부터)</p>
+<table>
+  <tr><th>시각</th><th>사용자</th><th>역할</th><th>도구</th><th>등급</th><th>결과</th><th>사유</th></tr>
+  {% for r in rows %}
+  <tr><td>{{ r.at.astimezone().strftime("%m-%d %H:%M:%S") }}</td><td>{{ r.user_id }}</td><td>{{ r.role }}</td>
+      <td>{{ r.tool }}</td><td>{{ "L%d"|format(r.level) if r.level is not none else "-" }}</td>
+      <td>{{ r.decision }}</td><td>{{ r.reason }}</td></tr>
+  {% endfor %}
+</table>
+{% endblock %}

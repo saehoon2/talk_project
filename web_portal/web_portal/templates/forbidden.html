@@ -1,0 +1,5 @@
+{% extends "base.html" %}
+{% block body %}
+<h2>볼 수 없는 화면이에요</h2>
+<p class="error">이 화면은 담당 역할만 볼 수 있어요. 지금 역할: {{ role_names.get(me.role, me.role) }}</p>
+{% endblock %}

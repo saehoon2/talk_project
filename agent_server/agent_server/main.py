@@ -9,11 +9,12 @@ from pathlib import Path
 import httpx
 from fastapi import FastAPI
 
+from agent_server.admin_api import create_admin_router
 from agent_server.api import create_app
 from agent_server.brain import WorkRuleLLM
 from agent_server.core.agent.loop import Agent, describe
 from agent_server.core.agent.pending import MemoryPendingStore, PendingStore
-from agent_server.core.audit import AuditLog, MemoryAuditLog
+from agent_server.core.audit import MemoryAuditLog
 from agent_server.core.harness.registry import ToolRegistry
 from agent_server.core.harness.runner import Harness
 from agent_server.core.llm.base import LLM
@@ -47,7 +48,7 @@ def build_app() -> FastAPI:
     public_key = Path(os.environ.get("HTK_PUBLIC_KEY", ".keys/public.pem")).read_bytes()
 
     dsn = os.environ.get("HTK_AGENT_DSN")  # 있으면 PostgreSQL, 없으면 메모리
-    audit: AuditLog
+    audit: PostgresAuditLog | MemoryAuditLog  # 쓰기(AuditLog)와 읽기(AuditReader)를 모두 지킨다
     pending: PendingStore
     claims: ClaimStore
     index: PolicyIndex
@@ -69,7 +70,9 @@ def build_app() -> FastAPI:
 
     registry = build_registry(notifier, claims, index, build_reader())
     agent = Agent(build_llm(), Harness(registry, audit), describe(registry), pending)
-    return create_app(public_key, agent)
+    app = create_app(public_key, agent)
+    app.include_router(create_admin_router(public_key, audit))
+    return app
 
 
 def build_registry(

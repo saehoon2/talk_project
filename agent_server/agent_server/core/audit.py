@@ -22,6 +22,14 @@ class AuditLog(Protocol):
     def write(self, record: AuditRecord) -> None: ...
 
 
+class AuditReader(Protocol):
+    """관리자 화면용 읽기 창구. 쓰기(AuditLog)와 나눠, 읽기만 필요한 곳은 이것만 받는다."""
+
+    def recent(
+        self, limit: int = 100, user_id: str = "", decision: str = ""
+    ) -> list[AuditRecord]: ...
+
+
 class MemoryAuditLog:
     """테스트·연습용. 서버를 끄면 기록이 사라진다."""
 
@@ -30,3 +38,11 @@ class MemoryAuditLog:
 
     def write(self, record: AuditRecord) -> None:
         self.records.append(record)
+
+    def recent(self, limit: int = 100, user_id: str = "", decision: str = "") -> list[AuditRecord]:
+        found = [
+            r
+            for r in self.records
+            if (not user_id or r.user_id == user_id) and (not decision or r.decision == decision)
+        ]
+        return list(reversed(found))[:limit]  # 최근 것부터

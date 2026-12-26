@@ -31,6 +31,16 @@ class PostgresAuditLog:
                 ),
             )
 
+    def recent(self, limit: int = 100, user_id: str = "", decision: str = "") -> list[AuditRecord]:
+        with psycopg.connect(self._dsn, row_factory=dict_row) as conn:
+            rows = conn.execute(
+                "SELECT request_id, user_id, role, tool, level, decision, reason, args, at"
+                " FROM audit_log WHERE (%s = '' OR user_id = %s) AND (%s = '' OR decision = %s)"
+                " ORDER BY id DESC LIMIT %s",
+                (user_id, user_id, decision, decision, limit),
+            ).fetchall()
+        return [AuditRecord(**row) for row in rows]
+
 
 class PostgresPendingStore:
     def __init__(self, dsn: str) -> None:

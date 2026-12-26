@@ -7,6 +7,7 @@ from typing import Any
 
 import httpx
 from pydantic import ValidationError
+from shared.admin_api import AuditRow
 from shared.agent_api import ActionResult, ChatReply, ChatRequest
 from shared.auth_api import LoginRequest, TokenResponse
 
@@ -43,6 +44,11 @@ class Backend:
 
     def reject(self, token: str, action_id: str) -> None:
         _send(self._agent, "POST", f"/agent/actions/{action_id}/reject", token)
+
+    def audit(self, token: str, user_id: str = "", decision: str = "") -> list[AuditRow]:
+        params = {"user_id": user_id, "decision": decision}
+        resp = _send(self._agent, "GET", "/admin/audit", token, params=params)
+        return [AuditRow.model_validate(row) for row in resp.json()]
 
 
 def _send(

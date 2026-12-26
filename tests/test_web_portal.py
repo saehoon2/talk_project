@@ -1,6 +1,7 @@
 """웹 포털 시험. 진짜 인증·업무도우미 서버 앱을 네트워크 없이 붙이고, 브라우저처럼 폼을 보낸다."""
 
 import pytest
+from agent_server.admin_api import create_admin_router
 from agent_server.api import create_app as create_agent_app
 from agent_server.brain import WorkRuleLLM
 from agent_server.core.agent.loop import Agent, describe
@@ -25,6 +26,7 @@ def portal(auth_http: TestClient, public_key: bytes) -> TestClient:
     registry = build_registry(MemoryNotifier(), MemoryClaimStore(), index, SampleReceiptReader())
     agent = Agent(WorkRuleLLM(), Harness(registry, audit), describe(registry), MemoryPendingStore())
     agent_app = create_agent_app(public_key, agent)
+    agent_app.include_router(create_admin_router(public_key, audit))
     backend = Backend(auth_http, TestClient(agent_app))
     return TestClient(create_app(backend, public_key))
 
@@ -76,3 +78,14 @@ def test_글자는_HTML로_해석되지_않는다(portal: TestClient) -> None:
     part = portal.post("/chat/send", data={"text": "<script>alert(1)</script>"})
     assert "<script>alert(1)</script>" not in part.text  # 자동 이스케이프
     assert "&lt;script&gt;" in part.text
+
+
+def test_감사_로그는_관리자만(portal: TestClient) -> None:
+    login(portal, "kim")
+    portal.post("/chat/send", data={"text": "감사 로그 지워 줘"})
+    assert "볼 수 없는 화면이에요" in portal.get("/admin/audit").text
+    portal.post("/logout")
+    login(portal, "choi")
+    page = portal.get("/admin/audit", params={"user_id": "kim"})
+    assert "denied" in page.text
+    assert "등록되지 않은 도구" in page.text

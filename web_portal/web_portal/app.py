@@ -19,6 +19,7 @@ from web_portal.security import InvalidTokenError, verify_access_token
 TEMPLATES = Jinja2Templates(directory=Path(__file__).parent / "templates")
 COOKIE = "htk_token"
 ROLE_NAMES = {"employee": "직원", "team_lead": "팀장", "finance": "재무", "admin": "관리자"}
+ADMIN_ONLY = {"admin"}
 
 
 @dataclass(frozen=True)
@@ -119,5 +120,15 @@ def create_app(backend: Backend, public_key_pem: bytes, secure_cookie: bool = Fa
         except BackendError as exc:
             return page(request, "_result.html", who, error=str(exc))
         return page(request, "_result.html", who, rejected=True)
+
+    @app.get("/admin/audit", response_model=None)
+    def audit_page(request: Request, user_id: str = "", decision: str = "") -> Response:
+        who = viewer(request)
+        if who is None:
+            return to_login()
+        if who.claims.role not in ADMIN_ONLY:
+            return page(request, "forbidden.html", who)
+        rows = backend.audit(who.token, user_id, decision)
+        return page(request, "audit.html", who, rows=rows, user_id=user_id, decision=decision)
 
     return app
