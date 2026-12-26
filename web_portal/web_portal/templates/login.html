@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block body %}
+<h2>하네스톡 체험 — 로그인</h2>
+<p>연습용 계정: kim(직원) · lee(팀장) · park(재무) · choi(관리자), 비밀번호 harness-demo-1234</p>
+<form method="post" action="/login">
+  <p><input name="username" placeholder="아이디" value="{{ username or '' }}" autofocus></p>
+  <p><input name="password" type="password" placeholder="비밀번호"></p>
+  <p><button>로그인</button></p>
+</form>
+{% if message %}<p class="error">{{ message }}</p>{% endif %}
+{% endblock %}

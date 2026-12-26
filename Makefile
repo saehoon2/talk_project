@@ -18,7 +18,7 @@ structure:
 	uv run lint-imports
 
 test:
-	uv run pytest --cov=shared --cov=auth_service --cov=message_server --cov=messenger_client --cov=agent_server --cov-report=term-missing:skip-covered
+	uv run pytest --cov=shared --cov=auth_service --cov=message_server --cov=messenger_client --cov=agent_server --cov=web_portal --cov-report=term-missing:skip-covered
 
 eval:
 	uv run python -m agent_server.evaluation evals/golden_v1.json

@@ -1,0 +1,98 @@
+"""웹 포털: 브라우저용 체험 화면과 관리자 화면.
+
+HTML은 서버가 템플릿(Jinja2)으로 만들고, 브라우저의 HTMX가 폼을 보낸 뒤 받은 조각만 화면에 끼운다.
+토큰은 HttpOnly 쿠키에 둔다 — 브라우저의 자바스크립트가 읽을 수 없다.
+"""
+
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Annotated
+
+from fastapi import FastAPI, Form, Request, Response
+from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.templating import Jinja2Templates
+from shared.claims import TokenClaims
+
+from web_portal.backend import Backend, BackendError
+from web_portal.security import InvalidTokenError, verify_access_token
+
+TEMPLATES = Jinja2Templates(directory=Path(__file__).parent / "templates")
+COOKIE = "htk_token"
+ROLE_NAMES = {"employee": "직원", "team_lead": "팀장", "finance": "재무", "admin": "관리자"}
+
+
+@dataclass(frozen=True)
+class Viewer:
+    """지금 화면을 보는 사람: 쿠키의 토큰과, 그 토큰에서 꺼낸 정보."""
+
+    token: str
+    claims: TokenClaims
+
+
+def create_app(backend: Backend, public_key_pem: bytes, secure_cookie: bool = False) -> FastAPI:
+    app = FastAPI(title="하네스톡 웹")
+
+    def viewer(request: Request) -> Viewer | None:
+        token = request.cookies.get(COOKIE, "")
+        try:
+            return Viewer(token, verify_access_token(token, public_key_pem))
+        except InvalidTokenError:  # 쿠키가 없거나, 위조됐거나, 15분이 지나 만료됨
+            return None
+
+    def page(request: Request, name: str, who: Viewer | None, **values: object) -> HTMLResponse:
+        context = {"me": who.claims if who else None, "role_names": ROLE_NAMES, **values}
+        return TEMPLATES.TemplateResponse(request, name, context)
+
+    def to_login(message: str = "") -> RedirectResponse:
+        url = f"/login?message={message}" if message else "/login"
+        return RedirectResponse(url, status_code=303)
+
+    @app.get("/health")
+    def health() -> dict[str, str]:
+        return {"status": "ok", "service": "web"}
+
+    @app.get("/")
+    def home(request: Request) -> RedirectResponse:
+        return RedirectResponse("/chat" if viewer(request) else "/login", status_code=303)
+
+    @app.get("/login")
+    def login_page(request: Request, message: str = "") -> HTMLResponse:
+        return page(request, "login.html", None, message=message)
+
+    @app.post("/login", response_model=None)
+    def login(
+        request: Request,
+        username: Annotated[str, Form()],
+        password: Annotated[str, Form()],
+    ) -> Response:
+        try:
+            tokens = backend.login(username, password)
+        except BackendError as exc:
+            reply = page(request, "login.html", None, message=str(exc), username=username)
+            reply.status_code = 401
+            return reply
+        redirect = RedirectResponse("/chat", status_code=303)
+        redirect.set_cookie(
+            COOKIE,
+            tokens.access_token,
+            max_age=tokens.expires_in,
+            httponly=True,  # 자바스크립트가 읽지 못하게 (토큰을 훔쳐 가는 스크립트 방지)
+            samesite="lax",  # 다른 사이트에서 보낸 POST에는 쿠키를 붙이지 않음
+            secure=secure_cookie,  # 배포(HTTPS)에서는 True: 암호화된 연결에서만 보냄
+        )
+        return redirect
+
+    @app.post("/logout")
+    def logout() -> RedirectResponse:
+        redirect = to_login("로그아웃했어요")
+        redirect.delete_cookie(COOKIE)
+        return redirect
+
+    @app.get("/chat", response_model=None)
+    def chat_page(request: Request) -> Response:
+        who = viewer(request)
+        if who is None:
+            return to_login()
+        return page(request, "chat.html", who)
+
+    return app

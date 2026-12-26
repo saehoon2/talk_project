@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>하네스톡 웹</title>
+  <script src="https://unpkg.com/htmx.org@2.0.4"></script>
+  <style>
+    body { font-family: "Noto Sans KR", "Malgun Gothic", sans-serif; margin: 0; background: #f4f6f8; color: #1f2933;}
+    header { background: #12355b; color: #fff; padding: 10px 20px; display: flex; gap: 16px; align-items: center; }
+    header a, header button { color: #fff; background: none; border: none; font-size: 14px; cursor: pointer; }
+    main { max-width: 860px; margin: 20px auto; background: #fff; padding: 20px; border-radius: 8px; }
+    .turn { border-bottom: 1px solid #e4e7eb; padding: 8px 0; }
+    .me { color: #12355b; font-weight: bold; }
+    .bot { white-space: pre-wrap; }
+    .pending { background: #fff8ee; border-left: 4px solid #e07b00; padding: 8px; margin-top: 6px; }
+    .error { color: #b42318; }
+    table { border-collapse: collapse; width: 100%; font-size: 13px; }
+    th, td { border: 1px solid #d9dee4; padding: 4px 6px; text-align: left; }
+    th { background: #eef2f6; }
+    input, select, button { font-size: 14px; padding: 4px 8px; }
+  </style>
+</head>
+<body>
+  <header>
+    <b>하네스톡</b>
+    {% if me %}
+      <a href="/chat">업무도우미</a>
+      <span style="margin-left:auto">{{ me.sub }} · {{ role_names.get(me.role, me.role) }} · {{ me.dept }}</span>
+      <form method="post" action="/logout"><button>로그아웃</button></form>
+    {% endif %}
+  </header>
+  <main>{% block body %}{% endblock %}</main>
+</body>
+</html>

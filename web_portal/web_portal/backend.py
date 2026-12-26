@@ -1,0 +1,54 @@
+"""웹 포털이 다른 서버에 묻는 창구. 화면을 모른다 — 인증 서버(로그인)와 업무도우미 서버(대화·관리).
+
+웹 포털은 DB에 직접 가지 않는다. 사용자의 토큰을 그대로 붙여 보내므로, 권한 검사는 각 서버가 한다.
+"""
+
+from typing import Any
+
+import httpx
+from pydantic import ValidationError
+from shared.auth_api import LoginRequest, TokenResponse
+
+
+class BackendError(Exception):
+    """화면에 그대로 보여 줄 수 있는 실패 이유. status는 서버가 준 HTTP 상태 코드(연결 실패면 0)."""
+
+    def __init__(self, message: str, status: int = 0) -> None:
+        super().__init__(message)
+        self.status = status
+
+
+class Backend:
+    def __init__(self, auth: httpx.Client, agent: httpx.Client) -> None:
+        self._auth = auth  # 인증 서버 주소가 붙은 클라이언트
+        self._agent = agent  # 업무도우미 서버 주소가 붙은 클라이언트
+
+    def login(self, username: str, password: str) -> TokenResponse:
+        try:
+            body = LoginRequest(username=username, password=password)
+        except ValidationError as exc:
+            raise BackendError("아이디 또는 비밀번호 형식이 맞지 않습니다", 422) from exc
+        resp = _send(self._auth, "POST", "/auth/login", json=body.model_dump())
+        return TokenResponse.model_validate(resp.json())
+
+
+def _send(
+    http: httpx.Client,
+    method: str,
+    url: str,
+    token: str = "",
+    json: dict[str, Any] | None = None,
+    params: dict[str, str] | None = None,
+) -> httpx.Response:
+    headers = {"Authorization": f"Bearer {token}"} if token else None
+    try:
+        resp = http.request(method, url, json=json, params=params, headers=headers)
+    except httpx.TransportError as exc:
+        raise BackendError("서버에 연결할 수 없습니다") from exc
+    if resp.is_error:
+        try:
+            detail = resp.json()["detail"]
+        except ValueError, KeyError, TypeError:
+            detail = f"서버 오류가 발생했습니다 ({resp.status_code})"
+        raise BackendError(str(detail), resp.status_code)
+    return resp
