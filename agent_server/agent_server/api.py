@@ -9,6 +9,7 @@ from shared.agent_api import ActionResult, ChatReply, ChatRequest, PendingOut
 from shared.claims import TokenClaims
 
 from agent_server.core.agent.loop import Agent
+from agent_server.core.guard import RateLimiter
 from agent_server.core.harness.context import CallContext
 from agent_server.core.tracing import current_request_id
 from agent_server.security import InvalidTokenError, verify_access_token
@@ -16,7 +17,7 @@ from agent_server.security import InvalidTokenError, verify_access_token
 bearer = HTTPBearer(auto_error=False)
 
 
-def create_app(public_key_pem: bytes, agent: Agent) -> FastAPI:
+def create_app(public_key_pem: bytes, agent: Agent, limiter: RateLimiter | None = None) -> FastAPI:
     app = FastAPI(title="하네스톡 업무도우미 서버")
 
     def current_claims(
@@ -43,6 +44,10 @@ def create_app(public_key_pem: bytes, agent: Agent) -> FastAPI:
 
     @app.post("/agent/chat")
     def chat(body: ChatRequest, claims: Claims) -> ChatReply:
+        if limiter is not None and not limiter.allow(claims.sub):  # 데모 보호: 한 사람이 너무 자주
+            raise HTTPException(
+                status.HTTP_429_TOO_MANY_REQUESTS, "요청이 너무 잦아요. 잠시 뒤 다시 시도해 주세요"
+            )
         ctx = context(claims)
         result = agent.run(ctx, body.text)
         pending = None

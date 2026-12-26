@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 
 import httpx
+import redis
 from fastapi import FastAPI
 
 from agent_server.admin_api import create_admin_router
@@ -15,6 +16,7 @@ from agent_server.brain import WorkRuleLLM
 from agent_server.core.agent.loop import Agent, describe
 from agent_server.core.agent.pending import MemoryPendingStore, PendingStore
 from agent_server.core.audit import MemoryAuditLog
+from agent_server.core.guard import BudgetLLM, Counter, MemoryCounter, RateLimiter, RedisCounter
 from agent_server.core.harness.registry import ToolRegistry
 from agent_server.core.harness.runner import Harness
 from agent_server.core.llm.base import LLM
@@ -69,8 +71,14 @@ def build_app() -> FastAPI:
     notifier = HttpNotifier(httpx.Client(base_url=message_url, timeout=5.0), notify_key)
 
     registry = build_registry(notifier, claims, index, build_reader())
-    agent = Agent(build_llm(), Harness(registry, audit), describe(registry), pending)
-    app = create_app(public_key, agent)
+    counter = build_counter()
+    llm = build_llm()
+    daily_calls = int(os.environ.get("HTK_DAILY_LLM_CALLS", "0"))  # 0 = 한도 없음
+    if daily_calls:
+        llm = BudgetLLM(llm, counter, daily_calls)
+    agent = Agent(llm, Harness(registry, audit), describe(registry), pending)
+    limit = int(os.environ.get("HTK_RATE_LIMIT", "20"))  # 한 사람이 1분에 보낼 수 있는 말 수
+    app = create_app(public_key, agent, RateLimiter(counter, limit, 60))
     app.include_router(create_admin_router(public_key, audit))
     return app
 
@@ -86,6 +94,12 @@ def build_registry(
     expense.register(registry, reader, desk)
     approval.register(registry, desk)
     return registry
+
+
+def build_counter() -> Counter:
+    """HTK_REDIS_URL이 있으면 Redis(서버 여러 대가 함께 셈), 없으면 메모리."""
+    url = os.environ.get("HTK_REDIS_URL")
+    return RedisCounter(redis.Redis.from_url(url)) if url else MemoryCounter()
 
 
 def build_embedder() -> Embedder:

@@ -21,6 +21,7 @@ dev = [
     "ruff>=0.15",
     "mypy>=1.19",
     "import-linter>=2.5",
+    "fakeredis>=2.42.0",
 ]
 
 [tool.uv]
