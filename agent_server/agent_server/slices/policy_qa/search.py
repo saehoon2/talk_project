@@ -77,23 +77,28 @@ class PolicyIndex(Protocol):
     def search(self, query: str, limit: int = 3) -> list[Hit]: ...
 
 
-def combine(clause: Clause, query: str, semantic: float) -> Hit:
+def combine(clause: Clause, query: str, semantic: float, keyword_weight: float = 0.5) -> Hit:
+    """두 점수를 섞는다. keyword_weight 1 = 키워드만, 0 = 의미만 (5권 비교 실험에서 바꿔 본다)."""
     keyword = keyword_score(query, f"{clause.title} {clause.text}")
-    return Hit(clause, round(0.5 * keyword + 0.5 * semantic, 3), keyword, semantic)
+    score = keyword_weight * keyword + (1 - keyword_weight) * semantic
+    return Hit(clause, round(score, 3), keyword, semantic)
 
 
 class MemoryPolicyIndex:
     """조항 벡터를 메모리에 들고 있는 색인. 테스트·연습용."""
 
-    def __init__(self, clauses: list[Clause], embedder: Embedder) -> None:
+    def __init__(
+        self, clauses: list[Clause], embedder: Embedder, keyword_weight: float = 0.5
+    ) -> None:
         self._clauses = clauses
         self._embedder = embedder
+        self._keyword_weight = keyword_weight
         self._vectors = embedder.embed([f"{c.title} {c.text}" for c in clauses])
 
     def search(self, query: str, limit: int = 3) -> list[Hit]:
         [q] = self._embedder.embed([query])
         hits = [
-            combine(c, query, cosine(q, v))
+            combine(c, query, cosine(q, v), self._keyword_weight)
             for c, v in zip(self._clauses, self._vectors, strict=True)
         ]
         hits.sort(key=lambda h: h.score, reverse=True)

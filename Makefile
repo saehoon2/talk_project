@@ -1,4 +1,4 @@
-.PHONY: check lint format type structure test eval
+.PHONY: check lint format type structure test eval experiment
 
 check: lint type structure test
 	@echo "모든 검사 통과"
@@ -22,3 +22,6 @@ test:
 
 eval:
 	uv run python -m agent_server.evaluation evals/golden_v1.json
+
+experiment:
+	uv run python -m agent_server.experiments --out docs/experiment-1.md
