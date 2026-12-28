@@ -54,8 +54,8 @@ def test_청구_기한도_규정_글에서_읽는다() -> None:
 def test_항목과_한도표가_어긋나면_켜지지_않는다() -> None:
     all_of_them, table = list(CATEGORIES.values()), set(limits())
     assert check(all_of_them, table) == CATEGORIES
-    with pytest.raises(PolicyFormatError, match="쓰지 않는 한도: book"):
-        check(all_of_them, table | {"book"})  # 규정에만 넣고 항목을 빠뜨림
+    with pytest.raises(PolicyFormatError, match="쓰지 않는 한도: gift"):
+        check(all_of_them, table | {"gift"})  # 규정에만 넣고 항목을 빠뜨림
     with pytest.raises(PolicyFormatError, match="없는 한도: taxi_night"):
         check(all_of_them, table - {"taxi_night"})  # 규정에서 지웠는데 항목이 아직 씀
     with pytest.raises(PolicyFormatError, match="겹침"):
@@ -64,5 +64,5 @@ def test_항목과_한도표가_어긋나면_켜지지_않는다() -> None:
 
 def test_모르는_항목은_다른_항목의_한도로_계산하지_않는다() -> None:
     with pytest.raises(KeyError):
-        check_limit("book", 90_000)
+        check_limit("gift", 90_000)
     assert category_name("old") == "old"  # 없어진 항목의 옛 청구도 볼 수는 있다

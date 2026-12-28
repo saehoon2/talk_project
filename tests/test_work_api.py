@@ -41,12 +41,13 @@ class FakeFiles:
     def __init__(self) -> None:
         self.count = 0
         self.days = 1  # 며칠 전에 쓴 영수증인지
+        self.total = 180_000
 
     def read_file(self, path: Path) -> ReceiptData:
         self.count += 1
-        items = [ReceiptItem(name="정식", amount=180_000)]
+        items = [ReceiptItem(name="항목", amount=self.total)]
         day = date.today() - timedelta(days=self.days)
-        return ReceiptData(date=day, merchant="한식당 가온", items=items, total=180_000)
+        return ReceiptData(date=day, merchant="한식당 가온", items=items, total=self.total)
 
 
 @pytest.fixture
@@ -306,3 +307,22 @@ def test_올릴_권한이_없으면_파일도_저장하지_않는다(
     assert denied.status_code == 403
     assert [r.decision for r in audit.records] == ["denied"]
     assert list(tmp_path.rglob("*.png")) == []
+
+
+def test_도서비는_도서_한도로_계산되고_이름이_화면과_문서에_나온다(
+    http: TestClient, as_user: As, files: FakeFiles
+) -> None:
+    kim, files.total = as_user("kim"), 38_000
+    receipt = http.post("/agent/receipts", content=PNG, headers=kim).json()["receipt_id"]
+    body = {"text": "업무용 도서 38,000원 청구해 줘", "receipt_id": receipt}
+    reply = http.post("/agent/chat", json=body, headers=kim).json()
+    shown = {r["label"]: r["value"] for r in reply["pending"]["rows"]}
+    assert shown["항목"] == "도서비"
+    assert shown["한도"] == "50,000원 (경비규정 제16조 2항)"
+    files.total = 90_000
+    dear = http.post("/agent/receipts", content=PNG + b"9", headers=kim).json()["receipt_id"]
+    body = {"text": "업무용 도서 90,000원 청구해 줘", "receipt_id": dear}
+    over = http.post("/agent/chat", json=body, headers=kim).json()
+    assert over["pending"] is None and "40,000원 초과" in over["reply"]
+    names = [c["name"] for c in http.get("/agent/categories", headers=kim).json()]
+    assert names == ["접대비(식대)", "교통비(택시)", "숙박비", "도서비"]

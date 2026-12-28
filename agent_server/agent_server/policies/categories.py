@@ -63,6 +63,15 @@ _ALL = [
         ("lodging_metro", "lodging_other"),
         lambda spend: "lodging_metro" if spend.city in METRO else "lodging_other",
     ),
+    Category(
+        "book",
+        "도서비",
+        "업무용 도서",
+        ("도서", "책값", "서적"),
+        "once",
+        ("book",),
+        lambda _spend: "book",
+    ),
 ]
 
 
