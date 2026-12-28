@@ -8,8 +8,8 @@ from typing import Any
 import httpx
 from pydantic import ValidationError
 from shared.admin_api import AuditRow, DocumentQuery, DocumentRow
-from shared.agent_api import ActionResult, ChatReply, ChatRequest
-from shared.auth_api import LoginRequest, TokenResponse
+from shared.agent_api import ActionResult, ChatReply, ChatRequest, ClaimOut, PolicyOut, ReceiptOut
+from shared.auth_api import LoginRequest, MeResponse, TokenResponse
 
 
 class BackendError(Exception):
@@ -33,8 +33,31 @@ class Backend:
         resp = _send(self._auth, "POST", "/auth/login", json=body.model_dump())
         return TokenResponse.model_validate(resp.json())
 
-    def chat(self, token: str, text: str) -> ChatReply:
-        body = ChatRequest(text=text).model_dump()
+    def me(self, token: str) -> MeResponse:
+        return MeResponse.model_validate(_send(self._auth, "GET", "/auth/me", token).json())
+
+    def upload(self, token: str, content: bytes) -> str:
+        """영수증 파일을 올리고 영수증 번호를 받는다."""
+        resp = _send(self._agent, "POST", "/agent/receipts", token, content=content)
+        return ReceiptOut.model_validate(resp.json()).receipt_id
+
+    def claims(self, token: str, box: str) -> list[ClaimOut]:
+        rows = _send(self._agent, "GET", f"/agent/claims/{box}", token).json()
+        return [ClaimOut.model_validate(row) for row in rows]
+
+    def decide(
+        self, token: str, claim_no: str, action: str, version: int, comment: str
+    ) -> ActionResult:
+        body = {"version": version, "comment": comment}
+        resp = _send(self._agent, "POST", f"/agent/claims/{claim_no}/{action}", token, json=body)
+        return ActionResult.model_validate(resp.json())
+
+    def policies(self, token: str) -> list[PolicyOut]:
+        rows = _send(self._agent, "GET", "/agent/policies", token).json()
+        return [PolicyOut.model_validate(row) for row in rows]
+
+    def chat(self, token: str, text: str, receipt_id: str | None = None) -> ChatReply:
+        body = ChatRequest(text=text, receipt_id=receipt_id).model_dump()
         resp = _send(self._agent, "POST", "/agent/chat", token, json=body)
         return ChatReply.model_validate(resp.json())
 
@@ -74,10 +97,11 @@ def _send(
     token: str = "",
     json: dict[str, Any] | None = None,
     params: dict[str, str] | None = None,
+    content: bytes | None = None,
 ) -> httpx.Response:
     headers = {"Authorization": f"Bearer {token}"} if token else None
     try:
-        resp = http.request(method, url, json=json, params=params, headers=headers)
+        resp = http.request(method, url, json=json, params=params, content=content, headers=headers)
     except httpx.TransportError as exc:
         raise BackendError("서버에 연결할 수 없습니다") from exc
     if resp.is_error:

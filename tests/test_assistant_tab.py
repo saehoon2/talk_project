@@ -1,92 +1,178 @@
-"""업무도우미 탭 시험. 서버 대신 가짜 창구(FakeAgent)를 끼운다."""
+"""업무도우미 화면 시험. 서버 대신 가짜 창구(FakeAgent)를 끼운다."""
 
 from datetime import UTC, datetime
+from pathlib import Path
 
-from messenger_client.assistant_tab import AssistantTab
+from messenger_client.assistant_tab import AssistantTab, PendingCard
 from messenger_client.chat_window import ChatWindow
 from messenger_client.main_window import MainWindow
+from messenger_client.widgets import Bubble, CardView
+from PySide6.QtWidgets import QLabel
 from pytestqt.qtbot import QtBot
-from shared.agent_api import ActionResult, ChatReply, PendingOut
+from shared.agent_api import (
+    ActionResult,
+    Card,
+    CardRow,
+    ChatReply,
+    ClaimOut,
+    PendingOut,
+    PolicyOut,
+)
 from shared.auth_api import MeResponse
 from shared.chat import ConversationOut, MessageEvent, MessageOut, ReadyEvent
+
+KIM = MeResponse(username="kim", display_name="김민준", role="employee", dept="영업팀")
+LEE = MeResponse(username="lee", display_name="이서연", role="team_lead", dept="영업팀")
+CLAIM = ClaimOut(
+    claim_no="EX-0001",
+    user_id="kim",
+    user_name="김민준",
+    title="부산 출장 숙박",
+    amount=210_000,
+    exception=True,
+    reason="행사 기간",
+    status="submitted",
+    status_name="팀장 결재 대기",
+    version=1,
+    advice="확인 필요",
+    advice_reasons=["한도 150,000원을 60,000원 초과"],
+    cites=["출장규정 제7조 4항"],
+    steps=["제출", "팀장", "재무팀", "완료"],
+    step=1,
+)
 
 
 class FakeAgent:
     def __init__(self) -> None:
+        self.asked: list[tuple[str, str | None]] = []
         self.confirmed: list[str] = []
         self.rejected: list[str] = []
+        self.decided: list[tuple[str, str, str]] = []
 
-    def chat(self, text: str) -> ChatReply:
-        if "알려" in text:
+    def chat(self, text: str, receipt_id: str | None = None) -> ChatReply:
+        self.asked.append((text, receipt_id))
+        if "청구" in text:
+            rows = [CardRow(label="사유", value="행사 기간이라 방이 없었어")]
             pending = PendingOut(
                 action_id="act_1",
-                tool="send_notice",
-                args={"to": "lee", "text": "3시 회의"},
+                tool="request_exception",
+                args={},
                 decision="need_confirm",
+                rows=rows,
+                confirm_label="예외 승인 요청",
             )
-            return ChatReply(reply="사용자 확인 필요", pending=pending, request_id="r1")
-        return ChatReply(reply="오늘은 2026-12-07 월요일이에요.", request_id="r2")
+            card = Card(title="영수증 인식 결과", rows=[CardRow(label="금액", value="210,000원")])
+            return ChatReply(reply="올릴까요?", pending=pending, request_id="r1", cards=[card])
+        return ChatReply(reply="**15만 원**이에요.", request_id="r2", cites=["출장규정 제7조 2항"])
 
     def confirm(self, action_id: str) -> ActionResult:
         self.confirmed.append(action_id)
-        return ActionResult(decision="executed", output={"to": "lee", "message_id": 7})
+        return ActionResult(decision="executed", message="제출했어요. 청구 번호 EX-0001")
 
     def reject(self, action_id: str) -> None:
         self.rejected.append(action_id)
 
+    def upload(self, content: bytes) -> str:
+        return "r-abc123"
 
-def make_tab(qtbot: QtBot) -> tuple[AssistantTab, FakeAgent]:
+    def claims(self, box: str) -> list[ClaimOut]:
+        return [CLAIM]
+
+    def decide(self, claim: ClaimOut, action: str, comment: str = "") -> ActionResult:
+        self.decided.append((claim.claim_no, action, comment))
+        return ActionResult(decision="executed", message="처리했어요.")
+
+    def policies(self) -> list[PolicyOut]:
+        base = {"number": "1", "effective": "2026-01-01", "owner": "재무팀", "articles": 24}
+        return [PolicyOut.model_validate({"title": "경비규정", **base})]
+
+    def policy_pdf(self, title: str) -> bytes:
+        return b"%PDF"
+
+
+def make_tab(qtbot: QtBot, me: MeResponse = KIM) -> tuple[AssistantTab, FakeAgent]:
     agent = FakeAgent()
-    tab = AssistantTab(agent)
+    tab = AssistantTab(agent, me)
     qtbot.addWidget(tab)
     return tab, agent
 
 
-def lines(tab: AssistantTab) -> list[str]:
-    return [tab.transcript.item(i).text() for i in range(tab.transcript.count())]
+def said(tab: AssistantTab) -> list[str]:
+    return [b.text for b in tab.expense.stream.items if isinstance(b, Bubble)]
 
 
-def test_말을_걸면_답을_보여_준다(qtbot: QtBot) -> None:
+def ask(tab: AssistantTab, text: str) -> None:
+    tab.expense.input.setText(text)
+    tab.expense.input.returnPressed.emit()
+
+
+def waiting(tab: AssistantTab) -> list[PendingCard]:
+    return [w for w in tab.expense.stream.items if isinstance(w, PendingCard)]
+
+
+def test_말을_걸면_답과_근거를_보여_준다(qtbot: QtBot) -> None:
     tab, _ = make_tab(qtbot)
-    tab.input.setText("오늘 며칠이야?")
-    tab.input.returnPressed.emit()
-    qtbot.waitUntil(lambda: len(lines(tab)) == 2, timeout=3000)
-    assert lines(tab) == ["나: 오늘 며칠이야?", "업무도우미: 오늘은 2026-12-07 월요일이에요."]
-    assert tab.confirm_button.isHidden()
+    ask(tab, "숙박비 한도가 얼마야?")
+    qtbot.waitUntil(lambda: len(said(tab)) == 2, timeout=3000)
+    assert said(tab) == ["숙박비 한도가 얼마야?", "**15만 원**이에요."]
+    assert waiting(tab) == []
 
 
-def test_확인_대기면_버튼이_나오고_누르면_실행한다(qtbot: QtBot) -> None:
+def test_영수증을_붙이면_번호를_함께_보내고_한_번_쓰면_떼어_낸다(
+    qtbot: QtBot, tmp_path: Path
+) -> None:
     tab, agent = make_tab(qtbot)
-    tab.input.setText("lee에게 '3시 회의' 알려 줘")
-    tab.input.returnPressed.emit()
-    qtbot.waitUntil(lambda: not tab.confirm_button.isHidden(), timeout=3000)
-    assert tab.pending_label.text() == "확인 대기: send_notice {'to': 'lee', 'text': '3시 회의'}"
-    tab.confirm_button.click()
-    qtbot.waitUntil(lambda: lines(tab)[-1] == "업무도우미: 실행했어요", timeout=3000)
-    assert agent.confirmed == ["act_1"]
-    assert tab.confirm_button.isHidden()  # 한 번 누르면 사라진다
+    photo = tmp_path / "영수증.png"
+    photo.write_bytes(b"png")
+    tab.expense.attach(photo)
+    qtbot.waitUntil(lambda: tab.expense.attached.count() > 0, timeout=3000)
+    ask(tab, "18만 원 청구해 줘")
+    qtbot.waitUntil(lambda: len(waiting(tab)) == 1, timeout=3000)
+    ask(tab, "하나 더 물어볼게")
+    qtbot.waitUntil(lambda: len(agent.asked) == 2, timeout=3000)
+    assert agent.asked == [("18만 원 청구해 줘", "r-abc123"), ("하나 더 물어볼게", None)]
 
 
-def test_거절하면_취소한다(qtbot: QtBot) -> None:
+def test_확인_카드에_사유가_다_보이고_누르면_실행한다(qtbot: QtBot) -> None:
     tab, agent = make_tab(qtbot)
-    tab.input.setText("lee에게 '3시 회의' 알려 줘")
-    tab.input.returnPressed.emit()
-    qtbot.waitUntil(lambda: not tab.reject_button.isHidden(), timeout=3000)
-    tab.reject_button.click()
+    ask(tab, "숙박비 청구해 줘")
+    qtbot.waitUntil(lambda: len(waiting(tab)) == 1, timeout=3000)
+    [card] = waiting(tab)
+    assert "행사 기간이라 방이 없었어" in [w.text() for w in card.findChildren(QLabel)]
+    assert [w.card.title for w in tab.expense.stream.items if isinstance(w, CardView)] == [
+        "영수증 인식 결과"
+    ]
+    assert agent.confirmed == []  # 누르기 전에는 아무것도 실행되지 않는다
+    card.confirm_button.click()
+    card.confirm_button.click()  # 두 번 눌러도
+    qtbot.waitUntil(lambda: "제출했어요" in said(tab)[-1], timeout=3000)
+    assert agent.confirmed == ["act_1"]  # 한 번만 보낸다
+
+
+def test_취소하면_실행하지_않는다(qtbot: QtBot) -> None:
+    tab, agent = make_tab(qtbot)
+    ask(tab, "숙박비 청구해 줘")
+    qtbot.waitUntil(lambda: len(waiting(tab)) == 1, timeout=3000)
+    waiting(tab)[0].reject_button.click()
     qtbot.waitUntil(lambda: agent.rejected == ["act_1"], timeout=3000)
-    assert lines(tab)[-1] == "업무도우미: 요청을 취소했어요"
+    qtbot.waitUntil(lambda: "취소했어요" in said(tab)[-1], timeout=3000)
+    assert agent.confirmed == []
 
 
-def test_업무도우미의_알림만_이_탭에_보인다(qtbot: QtBot) -> None:
-    tab, _ = make_tab(qtbot)
-    sent_at = datetime(2026, 12, 7, 6, 0, tzinfo=UTC)
-    notice = MessageOut(
-        id=1, conversation_id=3, sender="assistant", body="회의실 변경", sent_at=sent_at
-    )
-    person = MessageOut(id=2, conversation_id=4, sender="kim", body="안녕", sent_at=sent_at)
-    tab.handle_event(MessageEvent(message=notice))
-    tab.handle_event(MessageEvent(message=person))
-    assert lines(tab) == ["[알림] 회의실 변경"]
+def test_결재함은_결재자만_보고_반려는_사유를_적어야_한다(qtbot: QtBot) -> None:
+    assert "inbox" not in make_tab(qtbot)[0].keys
+    tab, agent = make_tab(qtbot, LEE)
+    assert tab.keys[0] == "inbox"
+    qtbot.waitUntil(lambda: len(tab.inbox.cards) == 1, timeout=3000)
+    card = tab.inbox.cards[0]
+    assert card.buttons["approve"].text() == "승인 (재무팀으로)"
+    card.buttons["reject"].click()
+    card.send.click()
+    assert agent.decided == []  # 사유가 비어 있으면 보내지 않는다
+    card.comment.setText("영수증이 흐려요")
+    card.send.click()
+    qtbot.waitUntil(lambda: len(agent.decided) == 1, timeout=3000)
+    assert agent.decided == [("EX-0001", "reject", "영수증이 흐려요")]
 
 
 class NoChat:
@@ -103,15 +189,21 @@ class NoChat:
         return None
 
 
-def test_큰_창에는_두_탭이_있고_이벤트를_둘_다에_전한다(qtbot: QtBot) -> None:
-    me = MeResponse(username="lee", display_name="이서연", role="team_lead", dept="영업팀")
-    chat = ChatWindow(me, NoChat(), NoChat(), lambda: [])
-    tab, _ = make_tab(qtbot)
-    window = MainWindow(chat, tab)
+def test_업무도우미_알림이_오면_알림_창이_뜨고_결재함으로_간다(qtbot: QtBot) -> None:
+    chat = ChatWindow(LEE, NoChat(), NoChat(), lambda: [])
+    tab, _ = make_tab(qtbot, LEE)
+    window = MainWindow(chat, tab, LEE)
     qtbot.addWidget(window)
-    assert [window.tabText(i) for i in range(window.count())] == ["대화", "업무도우미"]
-    window.handle_event(ReadyEvent(username="lee", online=["lee"]))  # 대화 탭이 받는 이벤트
-    sent_at = datetime(2026, 12, 7, 6, 0, tzinfo=UTC)
-    notice = MessageOut(id=9, conversation_id=5, sender="assistant", body="알림", sent_at=sent_at)
+    window.show()
+    window.handle_event(ReadyEvent(username="lee", online=["lee"]))
+    at = datetime(2026, 12, 7, 6, 0, tzinfo=UTC)
+    person = MessageOut(id=1, conversation_id=4, sender="kim", body="안녕", sent_at=at)
+    window.handle_event(MessageEvent(message=person))
+    assert window.toast.isHidden()  # 사람의 말에는 뜨지 않는다
+    notice = MessageOut(id=2, conversation_id=5, sender="assistant", body="새 청구", sent_at=at)
     window.handle_event(MessageEvent(message=notice))
-    assert lines(tab) == ["[알림] 알림"]
+    assert (window.toast.text, window.toast.isVisible()) == ("새 청구", True)
+    window.toast.open_button.click()
+    assert window.stack.currentIndex() == 1
+    assert tab.keys[tab.menu.currentRow()] == "inbox"
+    assert window.toast.isHidden()

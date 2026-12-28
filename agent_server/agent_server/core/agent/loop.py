@@ -4,8 +4,10 @@
 """
 
 import json
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
+from typing import Any
 
+from agent_server.core.agent.memory import MemoryConversations
 from agent_server.core.agent.pending import PendingAction, PendingStore, new_action_id
 from agent_server.core.harness.context import CallContext
 from agent_server.core.harness.masking import mask_text
@@ -20,10 +22,20 @@ WAITING = (Decision.NEED_CONFIRM, Decision.NEED_HUMAN)
 
 
 @dataclass(frozen=True)
+class ToolUse:
+    """이번 요청에서 부른 도구 하나와 하네스의 판정. 화면의 카드는 이것으로 만든다."""
+
+    tool: str
+    args: dict[str, Any]
+    result: HarnessResult
+
+
+@dataclass(frozen=True)
 class TurnResult:
     reply: str
     pending: PendingAction | None = None
     steps: int = 0
+    uses: list[ToolUse] = field(default_factory=list)
 
 
 class Agent:
@@ -34,7 +46,9 @@ class Agent:
         tools: list[ToolInfo],
         pending: PendingStore,
         max_steps: int = MAX_STEPS,
+        memory: MemoryConversations | None = None,
     ) -> None:
+        self._memory = memory
         self._llm = llm
         self._harness = harness
         self._tools = tools
@@ -42,27 +56,43 @@ class Agent:
         self._max_steps = max_steps
 
     def run(self, ctx: CallContext, user_text: str) -> TurnResult:
-        history = [Message("user", mask_text(user_text))]  # LLM에는 가린 글자만 보낸다
+        said = mask_text(user_text)  # LLM에는 가린 글자만 보낸다
+        result = self._run(ctx, said)
+        if self._memory is not None and result.reply != UNAVAILABLE:
+            answered = result.reply
+            if result.pending is not None:
+                p = result.pending
+                args = json.dumps(p.args, ensure_ascii=False)
+                answered = f"{p.tool} {args} 준비함. 아직 실행 전이며 사용자의 버튼을 기다림"
+            self._memory.remember(ctx.user_id, said, mask_text(answered))
+        return result
+
+    def _run(self, ctx: CallContext, said: str) -> TurnResult:
+        history = self._memory.recall(ctx.user_id) if self._memory else []
+        history.append(Message("user", said))
+        uses: list[ToolUse] = []
+        ctx = replace(ctx, said="\n".join(m.content for m in history if m.role == "user"))
         for step in range(1, self._max_steps + 1):
             try:
                 reply = self._llm.propose(history, self._tools)
             except LLMError:
-                return TurnResult(UNAVAILABLE, None, step)
+                return TurnResult(UNAVAILABLE, None, step, uses)
             call = reply.tool_call
             if call is None:
-                return TurnResult(reply.text, None, step)
+                return TurnResult(reply.text, None, step, uses)
 
             result = self._harness.call(ctx, call.name, call.args)
+            uses.append(ToolUse(call.name, call.args, result))
             if result.decision in WAITING:
                 action = PendingAction(
                     new_action_id(), ctx.user_id, call.name, call.args, result.decision.value
                 )
                 self._pending.add(action)
-                return TurnResult(result.reason, action, step)
+                return TurnResult(result.reason, action, step, uses)
 
             history.append(Message("assistant", tool_call=call))
             history.append(Message("tool", mask_text(_as_json(result)), call_id=call.call_id))
-        return TurnResult(GAVE_UP, None, self._max_steps)
+        return TurnResult(GAVE_UP, None, self._max_steps, uses)
 
     def confirm(self, ctx: CallContext, action_id: str) -> HarnessResult | None:
         """사람이 확인 버튼을 눌렀을 때: 맡겨 둔 행동을 '사람의 요청'으로 다시 하네스에 보낸다."""
@@ -70,7 +100,11 @@ class Agent:
         if action is None:
             return None
         human = replace(ctx, actor="human", confirmed=True)  # 나머지 칸(부서 등)은 그대로 복사
-        return self._harness.call(human, action.tool, action.args)
+        result = self._harness.call(human, action.tool, action.args)
+        if self._memory is not None:
+            done = json.dumps(result.output, ensure_ascii=False)
+            self._memory.remember(ctx.user_id, f"(버튼) {action.tool} 확인함", mask_text(done))
+        return result
 
     def reject(self, ctx: CallContext, action_id: str) -> bool:
         """거절 버튼: 맡겨 둔 행동을 실행하지 않고 버린다."""

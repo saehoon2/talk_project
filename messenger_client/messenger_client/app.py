@@ -10,6 +10,7 @@ import httpx
 from PySide6.QtWidgets import QApplication, QWidget
 from shared.auth_api import MeResponse, TokenResponse
 
+from messenger_client import theme
 from messenger_client.agent_client import AgentClient
 from messenger_client.assistant_tab import AssistantTab
 from messenger_client.auth_client import AuthClient
@@ -23,6 +24,7 @@ from messenger_client.session import Session
 
 def main() -> int:
     app = QApplication(sys.argv)
+    theme.apply(app)
     auth_url = os.environ.get("HTK_AUTH_URL", "http://127.0.0.1:8001")
     message_url = os.environ.get("HTK_MESSAGE_URL", "http://127.0.0.1:8002")
     ws_url = os.environ.get("HTK_MESSAGE_WS", "ws://127.0.0.1:8002/ws")
@@ -38,7 +40,7 @@ def main() -> int:
         connection = ChatConnection(ws_url, session)
         chat = ChatWindow(me, chat_http, connection, lambda: auth.users(session.access_token))
         agent = AgentClient(httpx.Client(base_url=agent_url, timeout=60.0), session)
-        window = MainWindow(chat, AssistantTab(agent))
+        window = MainWindow(chat, AssistantTab(agent, me), me)
         connection.event_received.connect(window.handle_event)
         connection.status_changed.connect(chat.status.setText)
         app.aboutToQuit.connect(connection.stop)  # 앱을 닫을 때: 연결 닫기 → 로그아웃

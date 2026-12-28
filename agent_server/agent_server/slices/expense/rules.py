@@ -1,7 +1,12 @@
-"""경비 한도 계산. 규정(출장·경비규정)의 숫자를 코드로 옮긴 것 — 한도 판단은 LLM이 하지 않는다."""
+"""경비 한도 계산. 금액과 근거 조항은 규정 별표(policies)에서 읽는다.
+
+한도 판단은 LLM이 하지 않는다.
+"""
 
 from dataclasses import dataclass
 from typing import Literal
+
+from agent_server.policies.loader import limits
 
 Category = Literal["meal", "taxi", "lodging"]  # 접대 식대 · 택시 · 숙박
 CATEGORY_NAMES: dict[Category, str] = {
@@ -31,15 +36,14 @@ def check_limit(
     late_night: bool = False,
 ) -> LimitCheck:
     if category == "meal":
-        limit, basis = 50_000 * people, f"1인 50,000원 × {people}명"
-        cite, exception = "경비규정 제12조 1항", ""
+        rule, count = limits()["meal"], people
+        basis = f"1인 {rule.amount:,}원 × {people}명"
     elif category == "taxi":
-        per = 40_000 if late_night else 30_000
-        limit, basis = per, f"1회 {per:,}원" + (" (23시 이후)" if late_night else "")
-        cite, exception = "경비규정 제18조 2항" if late_night else "경비규정 제18조 1항", ""
+        rule, count = limits()["taxi_night" if late_night else "taxi"], 1
+        basis = f"1회 {rule.amount:,}원" + (" (23시 이후)" if late_night else "")
     else:
-        per = 150_000 if city in METRO else 120_000
-        limit, basis = per * nights, f"1박 {per:,}원 × {nights}박"
-        cite, exception = "출장규정 제7조 2항", "출장규정 제7조 4항"
+        rule, count = limits()["lodging_metro" if city in METRO else "lodging_other"], nights
+        basis = f"1박 {rule.amount:,}원 × {nights}박"
+    limit = rule.amount * count
     over = max(0, amount - limit)
-    return LimitCheck(limit, over == 0, over, basis, cite, exception)
+    return LimitCheck(limit, over == 0, over, basis, rule.cite, rule.exception_cite)

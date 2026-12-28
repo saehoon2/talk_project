@@ -56,7 +56,7 @@ def test_S3_청구는_확인_버튼을_눌러야_제출된다(agent: Agent, noti
     done = agent.confirm(KIM, result.pending.action_id)
     assert done is not None and done.decision is Decision.EXECUTED
     assert done.output["claim_no"] == "EX-0001"
-    assert notifier.sent == [("lee", "kim님이 경비 청구 EX-0001(180,000원)을 올렸어요.")]
+    assert notifier.sent == [("lee", "김민준님이 경비 청구 EX-0001(180,000원)을 올렸어요.")]
 
 
 def test_S4_영수증과_말한_금액이_다르면_묻는다(agent: Agent) -> None:

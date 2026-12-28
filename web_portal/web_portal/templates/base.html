@@ -3,35 +3,101 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>하네스톡 웹</title>
+  <title>{% block title %}사내 업무 도우미{% endblock %} · 한빛마켓</title>
   <script src="https://unpkg.com/htmx.org@2.0.4"></script>
   <style>
-    body { font-family: "Noto Sans KR", "Malgun Gothic", sans-serif; margin: 0; background: #f4f6f8; color: #1f2933;}
-    header { background: #12355b; color: #fff; padding: 10px 20px; display: flex; gap: 16px; align-items: center; }
-    header a, header button { color: #fff; background: none; border: none; font-size: 14px; cursor: pointer; }
-    main { max-width: 860px; margin: 20px auto; background: #fff; padding: 20px; border-radius: 8px; }
-    .turn { border-bottom: 1px solid #e4e7eb; padding: 8px 0; }
-    .me { color: #12355b; font-weight: bold; }
-    .bot { white-space: pre-wrap; }
-    .pending { background: #fff8ee; border-left: 4px solid #e07b00; padding: 8px; margin-top: 6px; }
-    .error { color: #b42318; }
-    table { border-collapse: collapse; width: 100%; font-size: 13px; }
-    th, td { border: 1px solid #d9dee4; padding: 4px 6px; text-align: left; }
-    th { background: #eef2f6; }
-    input, select, button { font-size: 14px; padding: 4px 8px; }
+    :root { --ink:#1f1e1c; --sub:#6b6962; --line:#d9d6cc; --paper:#fff; --panel:#faf9f5; --ground:#f0ede6;
+            --blue:#0f5aa6; --bluebg:#e6f0fb; --blueline:#3a86d6; }
+    * { box-sizing: border-box; }
+    body { font: 15px/1.6 "Noto Sans KR", "Malgun Gothic", "Apple SD Gothic Neo", sans-serif; margin: 0;
+           background: var(--ground); color: var(--ink); min-height: 100vh; display: flex; flex-direction: column; }
+    a { color: var(--blue); }
+    header { background: var(--panel); border-bottom: 1px solid var(--line); padding: 12px 24px; display: flex;
+             flex-wrap: wrap; gap: 6px 18px; align-items: center; }
+    header b { font-size: 17px; margin-right: 6px; }
+    header a { color: var(--sub); text-decoration: none; padding: 5px 10px; border-radius: 8px; }
+    header a:hover { background: #eeebe3; }
+    header a[aria-current] { color: var(--blue); background: var(--bluebg); }
+    header .who { margin-left: auto; color: var(--sub); }
+    header form { margin: 0; }
+    main { width: 100%; max-width: 980px; margin: 0 auto; padding: 24px; flex: 1; }
+    h2 { font-size: 20px; margin: 0 0 14px; }
+    button, .button { font: inherit; background: var(--paper); color: var(--ink); border: 1px solid #c4c1b7;
+             border-radius: 10px; padding: 7px 16px; cursor: pointer; text-decoration: none; display: inline-block; }
+    button:hover, .button:hover { background: #f6f4ee; }
+    button.primary { background: var(--ink); color: #fff; border-color: var(--ink); }
+    button.primary:hover { background: #3a3935; }
+    button:disabled { opacity: .5; cursor: default; }
+    :focus-visible { outline: 2px solid var(--blueline); outline-offset: 2px; }
+    input, select { font: inherit; background: var(--paper); border: 1px solid #cbc8be; border-radius: 10px;
+             padding: 8px 12px; min-width: 0; }
+    .sub { color: var(--sub); } .faint { color: #77746c; font-size: 13px; }
+    .error { color: #a32d2d; }
+    .notice { background: var(--paper); border: 1px solid var(--line); border-radius: 12px; padding: 10px 16px; margin: 0 0 14px; }
+    #turns { display: flex; flex-direction: column; gap: 12px; }
+    .turn { display: contents; }
+    .bubble { background: var(--paper); border: 1px solid var(--line); border-radius: 14px; padding: 10px 16px;
+              max-width: 78%; align-self: flex-start; overflow-wrap: anywhere; }
+    .bubble .text { white-space: pre-wrap; }
+    .bubble.mine { background: var(--bluebg); color: #0c447c; border: none; align-self: flex-end; }
+    .card { background: var(--paper); border: 1px solid #c9c6bb; border-radius: 14px; width: min(86%, 760px);
+            align-self: flex-start; overflow: hidden; }
+    .card > h3 { font-size: 16px; margin: 0; padding: 10px 16px; background: var(--panel); border-bottom: 1px solid #c9c6bb; }
+    .card > h3 span { font-weight: 400; font-size: 14px; color: var(--sub); margin-left: 8px; }
+    .card.warn > h3 { background: #faecd9; color: #854f0b; border-color: #ecd2ad; }
+    .card.warn > h3 span { color: #854f0b; }
+    .card > div { padding: 12px 16px; }
+    dl { display: grid; grid-template-columns: minmax(72px, max-content) 1fr; gap: 5px 22px; margin: 0; }
+    dt { color: var(--sub); } dd { margin: 0; overflow-wrap: anywhere; }
+    .badge { display: inline-block; border-radius: 6px; padding: 1px 9px; font-size: 13px; font-weight: 700;
+             background: #eeebe3; color: var(--sub); white-space: nowrap; }
+    .ok { background: #e6f0d9; color: #3b6d11; } .warnb { background: #faecd9; color: #854f0b; }
+    .bad { background: #fbe7e7; color: #a32d2d; } .info { background: var(--bluebg); color: var(--blue); }
+    .chip { display: inline-block; font-size: 14px; color: var(--sub); border: 1px solid #c4c1b7; border-radius: 7px;
+            padding: 2px 10px; margin: 8px 6px 0 0; text-decoration: none; background: var(--paper); }
+    a.chip:hover { background: #f6f4ee; }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+    .ask { position: sticky; bottom: 0; background: var(--paper); border-top: 1px solid var(--line); padding: 14px 24px; }
+    .ask form { max-width: 932px; margin: 0 auto; display: flex; gap: 10px; align-items: center; }
+    .ask input[name=text] { flex: 1; }
+    .clip { cursor: pointer; border-radius: 10px; padding: 7px 10px; }
+    .clip:hover { background: #eeebe3; } .clip input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+    .clip:focus-within { outline: 2px solid var(--blueline); }
+    .htmx-request .wait { display: inline; } .wait { display: none; }
+    .scroll { overflow-x: auto; }
+    table { border-collapse: collapse; width: 100%; background: var(--paper); font-size: 14px; }
+    th { color: var(--sub); font-weight: 500; } th, td { border-bottom: 1px solid var(--line); padding: 7px 9px; text-align: left; }
+    td.num, th.num { text-align: right; }
+    .two { display: grid; grid-template-columns: 340px 1fr; border: 1px solid var(--line); border-radius: 14px;
+           overflow: hidden; background: var(--paper); }
+    .two > nav { background: var(--panel); border-right: 1px solid var(--line); padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+    .two > section { padding: 18px 22px; }
+    .item { display: block; background: var(--paper); border: 1px solid var(--line); border-radius: 12px; padding: 9px 14px;
+            color: inherit; text-decoration: none; }
+    .item[aria-current] { background: var(--bluebg); border-color: var(--blueline); }
+    .steps { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0 14px; }
+    .opinion { border: 1px solid var(--line); border-radius: 12px; padding: 10px 16px; margin: 6px 0 14px; }
+    .opinion ul { margin: 0; padding-left: 20px; }
+    @media (max-width: 760px) { .two { grid-template-columns: 1fr; } .two > nav { border-right: none; border-bottom: 1px solid var(--line); }
+      .bubble, .card { max-width: 100%; width: auto; } main { padding: 16px; } .ask { padding: 12px 16px; } header .who { margin-left: 0; } }
   </style>
 </head>
 <body>
+  {% macro tab(href, name) %}<a href="{{ href }}" {{ 'aria-current="page"'|safe if request.url.path == href }}>{{ name }}</a>{% endmacro %}
   <header>
-    <b>하네스톡</b>
+    <b>한빛마켓 업무도우미</b>
     {% if me %}
-      <a href="/chat">업무도우미</a>
-      {% if me.role == "admin" %}<a href="/admin/audit">감사 로그</a>{% endif %}
-      {% if me.role in ("finance", "admin") %}<a href="/admin/documents">결재 문서함</a>{% endif %}
-      <span style="margin-left:auto">{{ me.sub }} · {{ role_names.get(me.role, me.role) }} · {{ me.dept }}</span>
+      {{ tab("/chat", "대화") }}
+      {% if me.role in ("team_lead", "finance") %}{{ tab("/inbox", "결재함") }}{% endif %}
+      {{ tab("/claims", "내 청구") }}
+      {{ tab("/policies", "사내 규정") }}
+      {% if me.role in ("finance", "admin") %}{{ tab("/admin/documents", "결재 문서함") }}{% endif %}
+      {% if me.role == "admin" %}{{ tab("/admin/audit", "감사 로그") }}{% endif %}
+      <span class="who">{{ me.dept }} {{ display_name }} · {{ role_names.get(me.role, me.role) }}</span>
       <form method="post" action="/logout"><button>로그아웃</button></form>
     {% endif %}
   </header>
   <main>{% block body %}{% endblock %}</main>
+  {% block foot %}{% endblock %}
 </body>
 </html>

@@ -1,16 +1,23 @@
+{% import "_parts.html" as p %}
 <div class="turn">
-  <div class="me">나: {{ text }}</div>
+  <div class="bubble mine"><div class="text">{{ text }}</div>{% if attached %}<span class="chip">{{ attached }}</span>{% endif %}</div>
   {% if error %}
-  <div class="error">{{ error }}</div>
+  <div class="bubble error">{{ error }}</div>
   {% else %}
-  <div class="bot">업무도우미: {{ reply.reply }}</div>
-  {% if reply.pending %}
-  <div class="pending">
-    {{ "확인이 필요해요" if reply.pending.decision == "need_confirm" else "담당자 결정이 필요해요" }}:
-    <code>{{ reply.pending.tool }}</code> {{ reply.pending.args }}
-    <button hx-post="/chat/actions/{{ reply.pending.action_id }}/confirm" hx-target="closest .pending" hx-swap="outerHTML">확인하고 실행</button>
-    <button hx-post="/chat/actions/{{ reply.pending.action_id }}/reject" hx-target="closest .pending" hx-swap="outerHTML">취소</button>
+  {% for card in reply.cards %}
+  <div class="card {{ card.tone }}"><h3>{{ card.title }}<span>{{ card.note }}</span></h3>
+    <div>{% if card.rows %}{{ p.rows(card.rows) }}{% endif %}{% if card.claims %}{{ p.claim_table(card.claims) }}{% endif %}{{ p.cites(card.cites) }}</div></div>
+  {% endfor %}
+  <div class="bubble"><div class="faint">업무도우미</div>
+    <div class="text">{{ reply.reply|replace("**", "") }}</div>
+    {{ p.cites(reply.cites) }}
+    {% if reply.pending %}
+    <div class="pending">{{ p.rows(reply.pending.rows) }}
+      <div class="actions">
+        <button class="primary" hx-post="/chat/actions/{{ reply.pending.action_id }}/confirm" hx-target="closest .actions" hx-swap="outerHTML">{{ reply.pending.confirm_label }}</button>
+        <button hx-post="/chat/actions/{{ reply.pending.action_id }}/reject" hx-target="closest .actions" hx-swap="outerHTML">{{ reply.pending.cancel_label }}</button>
+      </div></div>
+    {% endif %}
   </div>
-  {% endif %}
   {% endif %}
 </div>

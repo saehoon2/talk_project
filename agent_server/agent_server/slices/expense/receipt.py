@@ -1,10 +1,12 @@
 """영수증: 읽은 결과의 형식, 읽는 창구(약속), 그리고 하네스 검증(합계·입력 대조·형식)."""
 
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from typing import Literal, Protocol
 
 from pydantic import BaseModel, Field
+
+from agent_server.core.harness.registry import ToolError
 
 
 class ReceiptItem(BaseModel):
@@ -21,12 +23,12 @@ class ReceiptData(BaseModel):
     total: int = Field(gt=0)
 
 
-class ReceiptError(Exception):
+class ReceiptError(ToolError):
     """영수증을 읽지 못함 (없는 번호, 읽기 실패, 형식 오류)."""
 
 
 class ReceiptReader(Protocol):
-    def read(self, receipt_id: str) -> ReceiptData: ...
+    def read(self, receipt_id: str, user_id: str = "") -> ReceiptData: ...
 
 
 Check = Literal["pass", "fail", "skip"]
@@ -77,9 +79,16 @@ SAMPLES: dict[str, ReceiptData] = {
 
 
 class SampleReceiptReader:
-    """연습용 판독기: 미리 읽어 둔 결과(SAMPLES)를 돌려준다. 진짜는 OpenAIReceiptReader."""
+    """연습용 판독기: 미리 읽어 둔 결과(SAMPLES)를 돌려준다. 진짜는 OpenAIReceiptReader.
 
-    def read(self, receipt_id: str) -> ReceiptData:
+    날짜는 언제 켜도 '어제' 쓴 영수증이 되게 바꾼다 (청구 기한 30일을 넘기지 않게).
+    """
+
+    def __init__(self, today: date | None = None) -> None:
+        self._today = today
+
+    def read(self, receipt_id: str, user_id: str = "") -> ReceiptData:
         if receipt_id not in SAMPLES:
             raise ReceiptError(f"영수증을 찾을 수 없습니다: {receipt_id}")
-        return SAMPLES[receipt_id]
+        yesterday = (self._today or date.today()) - timedelta(days=1)
+        return SAMPLES[receipt_id].model_copy(update={"date": yesterday})

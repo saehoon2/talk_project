@@ -63,10 +63,10 @@ def test_호출_실패는_따로_센다() -> None:
     assert "- p1 (1/1번 틀림)" in text
 
 
-def test_새_문항_세트도_모두_LLM_기준이_있다() -> None:
-    holdout = load(Path(__file__).parents[1] / "evals" / "holdout_v1.json")
-    assert len(holdout) == 18
-    assert not {c.text for c in holdout} & {
-        c.text for c in CASES.values()
-    }  # 기존 문항과 겹치지 않음
-    assert all(c.expect_llm for c in holdout)
+def test_새_문항_세트도_모두_LLM_기준이_있고_서로_겹치지_않는다() -> None:
+    folder = Path(__file__).parents[1] / "evals"
+    first, second = (load(folder / f"holdout_v{n}.json") for n in (1, 2))
+    assert (len(first), len(second)) == (18, 14)
+    seen = [{c.text for c in cases} for cases in (CASES.values(), first, second)]
+    assert not (seen[0] & seen[1] or seen[1] & seen[2] or seen[0] & seen[2])
+    assert all(c.expect_llm for c in (*first, *second))

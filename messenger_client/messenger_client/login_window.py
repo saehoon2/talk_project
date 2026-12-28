@@ -39,20 +39,26 @@ class LoginWindow(QWidget):
         self._client = client
         self._task: _LoginTask | None = None
         self.setWindowTitle("하네스톡 로그인")
-        self.setMinimumWidth(320)
+        self.setObjectName("window")
+        self.setFixedWidth(360)
 
         self.username = QLineEdit(placeholderText="아이디")
         self.password = QLineEdit(placeholderText="비밀번호")
         self.password.setEchoMode(QLineEdit.EchoMode.Password)
         self.login_button = QPushButton("로그인")
+        self.login_button.setObjectName("primary")
         self.status = QLabel("")
         self.status.setStyleSheet("color: #b42318;")
 
         form = QFormLayout()
         form.addRow("아이디", self.username)
         form.addRow("비밀번호", self.password)
+        heading = QLabel("한빛마켓 사내 메신저")
+        heading.setObjectName("title")
         layout = QVBoxLayout(self)
-        layout.addWidget(QLabel("<b>하네스톡</b> 가상회사 사내 메신저"))
+        layout.setContentsMargins(28, 26, 28, 26)
+        layout.setSpacing(14)
+        layout.addWidget(heading)
         layout.addLayout(form)
         layout.addWidget(self.login_button)
         layout.addWidget(self.status)

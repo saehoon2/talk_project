@@ -14,6 +14,10 @@ Precheck = Callable[[Any, CallContext], list[str]]  # 확인을 묻기 전에 �
 Handler = Callable[[Any, CallContext], dict[str, Any]]  # (검사한 입력, 요청 정보) → 결과
 
 
+class ToolError(Exception):
+    """사용자에게 그대로 알려도 되는 실패 이유. 다른 예외는 종류 이름만 남긴다."""
+
+
 @dataclass(frozen=True)
 class ToolSpec:
     name: str  # 도구 이름 (예: send_notice)

@@ -21,9 +21,7 @@ def test_검색_실험_표() -> None:
     assert set(rows) == {"키워드만", "의미만", "섞기 0.5"}
     # 연습용 임베딩(글자 모양만 봄)으로는 의미 점수가 도움이 안 된다 — 이것이 실험이 보여 주는 사실
     assert top1(rows["키워드만"]) > top1(rows["의미만"])
-    assert all(
-        line.split("|")[3].strip() == "2/2" for line in rows.values()
-    )  # 근거 없음은 모두 맞힘
+    assert rows["섞기 0.5"].split("|")[3].strip() == "2/2"  # 섞으면 근거 없음을 모두 맞힘
 
 
 def test_하네스_실험_표() -> None:

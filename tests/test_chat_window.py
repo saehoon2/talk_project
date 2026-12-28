@@ -3,6 +3,9 @@
 from datetime import UTC, datetime
 
 from messenger_client.chat_window import ChatWindow
+from messenger_client.widgets import Bubble
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QLabel
 from pytestqt.qtbot import QtBot
 from shared.auth_api import MeResponse, UserSummary
 from shared.chat import (
@@ -59,28 +62,44 @@ def make_window(qtbot: QtBot) -> tuple[ChatWindow, FakeSender]:
     return window, sender
 
 
-def texts(widget: object) -> list[str]:
-    return [widget.item(i).text() for i in range(widget.count())]  # type: ignore[attr-defined]
+def spoken(window: ChatWindow) -> list[str]:
+    role = Qt.ItemDataRole.AccessibleTextRole
+    return [window.people.item(i).data(role) for i in range(window.people.count())]
+
+
+def bubbles(window: ChatWindow) -> list[tuple[str, bool, str]]:
+    found = [b for b in window.messages.items if isinstance(b, Bubble)]
+    return [(b.text, b.mine, b.note) for b in found]
 
 
 def test_사람_목록에_접속_표시와_안_읽은_수가_보인다(qtbot: QtBot) -> None:
     window, _ = make_window(qtbot)
     window.handle_event(ReadyEvent(username="kim", online=["kim", "lee"]))
-    qtbot.waitUntil(lambda: "● 이서연 (팀장 · 영업팀)  [1]" in texts(window.people), timeout=3000)
-    assert "○ 박지호 (재무 · 재무팀)" in texts(window.people)
+    want = "이서연, 팀장, 영업팀, 접속 중, 안 읽은 메시지 1개"
+    qtbot.waitUntil(lambda: want in spoken(window), timeout=3000)
+    assert "박지호, 재무, 재무팀, 접속 안 함" in spoken(window)
     window.handle_event(PresenceEvent(username="lee", online=False))
-    assert texts(window.people)[0].startswith("○ 이서연")
+    assert "접속 안 함" in spoken(window)[0]
 
 
 def test_대화를_열면_이전_대화를_보여_주고_읽음_처리한다(qtbot: QtBot) -> None:
     window, sender = make_window(qtbot)
     window.people.itemClicked.emit(window.people.item(0))  # 이서연 클릭
-    qtbot.waitUntil(lambda: window.messages.count() == 2, timeout=3000)
-    assert texts(window.messages)[0].endswith("이서연: 자료 확인했어요")
-    assert texts(window.messages)[1].endswith("나: 감사합니다")
+    qtbot.waitUntil(lambda: len(bubbles(window)) == 2, timeout=3000)
+    first, second = bubbles(window)
+    assert first[:2] == ("자료 확인했어요", False)
+    assert second[:2] == ("감사합니다", True) and "읽음" not in second[2]
+    assert window.title.text() == "이서연"
     assert sender.read == [(1, 2)]
     window.handle_event(ReadReceiptEvent(conversation_id=1, reader="lee", up_to=2))
-    assert texts(window.messages)[1].endswith("감사합니다  · 읽음")
+    assert bubbles(window)[1][2].startswith("읽음")
+
+
+def test_받은_글은_HTML로_해석하지_않는다(qtbot: QtBot) -> None:
+    bubble = Bubble("<b>굵게</b>", False, "이서연")
+    qtbot.addWidget(bubble)
+    shown = [w for w in bubble.findChildren(QLabel) if w.text() == "<b>굵게</b>"]
+    assert [w.textFormat() for w in shown] == [Qt.TextFormat.PlainText]
 
 
 def test_입력하고_Enter를_누르면_보내고_입력칸을_비운다(qtbot: QtBot) -> None:
@@ -94,6 +113,6 @@ def test_입력하고_Enter를_누르면_보내고_입력칸을_비운다(qtbot:
 
 def test_열지_않은_대화에_온_메시지는_안_읽은_수가_는다(qtbot: QtBot) -> None:
     window, _ = make_window(qtbot)
-    qtbot.waitUntil(lambda: texts(window.people)[0].endswith("[1]"), timeout=3000)
+    qtbot.waitUntil(lambda: spoken(window)[0].endswith("1개"), timeout=3000)
     window.handle_event(MessageEvent(message=message(3, "lee", "급한 건입니다")))
-    assert texts(window.people)[0].endswith("[2]")
+    assert spoken(window)[0].endswith("2개")

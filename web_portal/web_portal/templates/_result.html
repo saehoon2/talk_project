@@ -1,7 +1,5 @@
-<div class="pending">
+<p class="notice" style="margin:12px 0 0">
   {% if error %}<span class="error">{{ error }}</span>
-  {% elif rejected %}취소했어요.
-  {% elif result.decision == "executed" %}실행했어요. {{ result.output }}
-  {% else %}<span class="error">{{ result.decision }}: {{ result.reason }}</span>
-  {% endif %}
-</div>
+  {% elif rejected %}취소했어요. 아무것도 실행하지 않았어요.
+  {% else %}{{ result.message }}{% endif %}
+</p>

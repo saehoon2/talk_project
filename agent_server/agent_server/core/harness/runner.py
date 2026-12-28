@@ -14,7 +14,7 @@ from agent_server.core.audit import AuditLog, AuditRecord
 from agent_server.core.harness.context import CallContext
 from agent_server.core.harness.levels import Level
 from agent_server.core.harness.masking import mask_value
-from agent_server.core.harness.registry import ToolRegistry
+from agent_server.core.harness.registry import ToolError, ToolRegistry
 
 
 class Decision(StrEnum):
@@ -60,7 +60,7 @@ class Harness:
             try:
                 found = spec.precheck(parsed, ctx)
             except Exception as exc:
-                reason = f"사전 검사 오류: {type(exc).__name__}"
+                reason = _reason("사전 검사 오류", exc)
                 return self._finish(ctx, tool, level, args, Decision.FAILED, reason)
             if found:
                 return self._finish(ctx, tool, level, args, Decision.DENIED, ", ".join(found))
@@ -75,7 +75,7 @@ class Harness:
             output = spec.handler(parsed, ctx)
             json.dumps(output, ensure_ascii=False)  # 4) 출력 검사: JSON으로 바꿀 수 있어야 함
         except Exception as exc:
-            reason = f"실행 오류: {type(exc).__name__}"
+            reason = _reason("실행 오류", exc)
             return self._finish(ctx, tool, level, args, Decision.FAILED, reason)
 
         decision = Decision.DRAFTED if level is Level.L1 else Decision.EXECUTED
@@ -104,3 +104,7 @@ class Harness:
         )
         self._audit.write(record)
         return HarnessResult(decision=decision, reason=reason, output=output or {})
+
+
+def _reason(where: str, exc: Exception) -> str:
+    return str(exc) if isinstance(exc, ToolError) else f"{where}: {type(exc).__name__}"

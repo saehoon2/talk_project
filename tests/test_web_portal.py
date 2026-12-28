@@ -1,5 +1,8 @@
 """웹 포털 시험. 진짜 인증·업무도우미 서버 앱을 네트워크 없이 붙이고, 브라우저처럼 폼을 보낸다."""
 
+from datetime import date, timedelta
+from pathlib import Path
+
 import pytest
 from agent_server.admin_api import create_admin_router
 from agent_server.api import create_app as create_agent_app
@@ -14,25 +17,37 @@ from agent_server.main import build_registry, document_hook
 from agent_server.slices.approval.store import MemoryClaimStore
 from agent_server.slices.documents.service import DocumentService
 from agent_server.slices.documents.store import MemoryDocumentStore
-from agent_server.slices.expense.receipt import SampleReceiptReader
+from agent_server.slices.expense.receipt import ReceiptData, ReceiptItem, SampleReceiptReader
+from agent_server.slices.expense.uploads import ReceiptBox
 from agent_server.slices.policy_qa.clauses import CLAUSES
 from agent_server.slices.policy_qa.search import HashEmbedder, MemoryPolicyIndex
+from agent_server.work_api import create_work_router
 from fastapi.testclient import TestClient
 from web_portal.app import create_app
 from web_portal.backend import Backend
 
 
+class FakeFiles:
+    def read_file(self, path: Path) -> ReceiptData:
+        items = [ReceiptItem(name="정식", amount=180_000)]
+        day = date.today() - timedelta(days=1)
+        return ReceiptData(date=day, merchant="한식당 가온", items=items, total=180_000)
+
+
 @pytest.fixture
-def portal(auth_http: TestClient, public_key: bytes) -> TestClient:
+def portal(auth_http: TestClient, public_key: bytes, tmp_path: Path) -> TestClient:
     audit = MemoryAuditLog()
     documents = DocumentService(MemoryDocumentStore(), audit, InlineJobQueue())
     index = MemoryPolicyIndex(CLAUSES, HashEmbedder())
+    box = ReceiptBox(tmp_path, SampleReceiptReader(), FakeFiles())
     registry = build_registry(
-        MemoryNotifier(), MemoryClaimStore(), index, SampleReceiptReader(), document_hook(documents)
+        MemoryNotifier(), MemoryClaimStore(), index, box, document_hook(documents)
     )
-    agent = Agent(WorkRuleLLM(), Harness(registry, audit), describe(registry), MemoryPendingStore())
+    harness = Harness(registry, audit)
+    agent = Agent(WorkRuleLLM(), harness, describe(registry), MemoryPendingStore())
     agent_app = create_agent_app(public_key, agent)
     agent_app.include_router(create_admin_router(public_key, audit, documents))
+    agent_app.include_router(create_work_router(public_key, harness, box))
     backend = Backend(auth_http, TestClient(agent_app))
     return TestClient(create_app(backend, public_key))
 
@@ -52,7 +67,7 @@ def test_로그인하면_HttpOnly_쿠키를_주고_채팅_화면으로(portal: T
     assert "htk_token=" in cookie and "HttpOnly" in cookie and "SameSite=lax" in cookie
     page = portal.get("/chat")
     assert "업무도우미에게 말하기" in page.text
-    assert "kim · 직원 · 영업팀" in page.text
+    assert "영업팀 김민준 · 직원" in page.text
 
 
 def test_틀린_비밀번호는_이유를_보여_준다(portal: TestClient) -> None:
@@ -71,10 +86,10 @@ def test_말을_걸면_대화_조각만_돌려준다(portal: TestClient) -> None
 def test_확인_대기_버튼을_누르면_실행된다(portal: TestClient) -> None:
     login(portal, "kim")
     part = portal.post("/chat/send", data={"text": "어제 거래처 4명 점심 18만 원 r-1124 청구해 줘"})
-    assert "확인이 필요해요" in part.text
+    assert "규정 안의 건이에요" in part.text and "팀장 이서연" in part.text
     action = part.text.split('hx-post="/chat/actions/')[1].split("/")[0]
     done = portal.post(f"/chat/actions/{action}/confirm")
-    assert "실행했어요" in done.text and "EX-0001" in done.text
+    assert "제출했어요. 청구 번호 EX-0001" in done.text
     again = portal.post(f"/chat/actions/{action}/confirm")
     assert "확인할 작업이 없습니다" in again.text
 
@@ -114,3 +129,28 @@ def test_결재가_끝나면_문서함에_문서가_생긴다(portal: TestClient
     assert pdf.content.startswith(b"%PDF")
     csv = portal.get("/admin/documents/export", params={"format": "csv"})
     assert "DOC-0001" in csv.text
+
+
+def test_영수증을_올려_청구하고_결재함에서_승인한다(portal: TestClient) -> None:
+    login(portal, "kim")
+    assert "볼 수 없는 화면이에요" in portal.get("/inbox").text
+    file = {"receipt": ("점심.png", b"\x89PNG\r\n\x1a\nfake", "image/png")}
+    form = {"text": "어제 거래처 4명 점심 18만 원 청구해 줘"}
+    part = portal.post("/chat/send", data=form, files=file).text
+    assert "영수증 인식 결과" in part and "규정 충족" in part and "점심.png" in part
+    portal.post(f"/chat/actions/{part.split('/chat/actions/')[1].split('/')[0]}/confirm")
+    assert "EX-0001" in portal.get("/claims").text
+    portal.post("/logout")
+    login(portal, "lee")
+    page = portal.get("/inbox").text
+    assert "AI 권고: 승인" in page and "한식당 가온" in page
+    empty = portal.post("/claims/EX-0001/reject", data={"version": "1"})
+    assert "사유를 적어 주세요" in empty.text
+    done = portal.post("/claims/EX-0001/approve", data={"version": "1"})
+    assert "승인 완료" in done.text and "결재를 기다리는 청구가 없어요" in done.text
+
+
+def test_규정_문서를_웹에서_연다(portal: TestClient) -> None:
+    login(portal, "kim")
+    assert "출장규정" in portal.get("/policies").text
+    assert portal.get("/policies/출장규정.pdf").content.startswith(b"%PDF")

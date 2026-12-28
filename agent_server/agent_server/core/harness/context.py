@@ -14,3 +14,4 @@ class CallContext:
     actor: Literal["ai", "human"] = "ai"  # AI가 제안했나, 사람이 버튼을 눌렀나
     confirmed: bool = False  # 사용자가 확인 버튼을 눌렀나 (L2)
     dept: str = ""  # 부서 (결재는 같은 부서 팀장만 할 수 있다)
+    said: str = ""  # 사용자가 이 대화에서 직접 한 말 (LLM이 지어낸 값을 가려낼 때 쓴다)

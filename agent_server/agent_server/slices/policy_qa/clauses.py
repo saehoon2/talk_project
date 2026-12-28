@@ -1,6 +1,8 @@
-"""가상회사 사내 규정 조항. 실제 회사 규정이 아니며, 숫자는 모두 연습용이다."""
+"""검색에 쓰는 조항 목록. 규정 원본(policies/documents)에서 항 하나를 조항 하나로 꺼낸다."""
 
 from dataclasses import dataclass
+
+from agent_server.policies.loader import policies
 
 
 @dataclass(frozen=True)
@@ -15,48 +17,19 @@ class Clause:
         return f"{self.doc} {self.article}"
 
 
-CLAUSES: list[Clause] = [
-    Clause(
-        "출장규정",
-        "제7조 1항",
-        "숙박비 지급",
-        "출장 숙박비는 실제 숙박한 날수만큼 영수증 금액으로 지급한다.",
-    ),
-    Clause(
-        "출장규정",
-        "제7조 2항",
-        "숙박비 한도",
-        "숙박비 한도는 1박에 서울·광역시 15만 원, 그 밖의 지역 12만 원이다.",
-    ),
-    Clause(
-        "출장규정",
-        "제7조 4항",
-        "숙박비 예외",
-        "행사 기간 등 불가피한 사유가 있으면 재무팀 승인으로 한도를 넘는 숙박비를 지급할 수 있다.",
-    ),
-    Clause("출장규정", "제9조", "출장 일비", "출장 일비는 하루 2만 원이며 식비를 포함한다."),
-    Clause(
-        "경비규정",
-        "제12조 1항",
-        "접대비 한도",
-        "거래처 접대 식대는 참석자 1인당 5만 원 안에서 지급한다.",
-    ),
-    Clause(
-        "경비규정",
-        "제12조 3항",
-        "접대비 증빙",
-        "접대비를 청구할 때는 거래처 이름과 참석 인원을 적는다.",
-    ),
-    Clause("경비규정", "제18조 1항", "택시비", "업무로 택시를 타면 1회 3만 원까지 지급한다."),
-    Clause(
-        "경비규정",
-        "제18조 2항",
-        "심야 택시비",
-        "23시 이후 귀가 택시비는 심야 할증을 포함해 1회 4만 원까지 지급한다.",
-    ),
-    Clause(
-        "경비규정", "제20조", "분할 청구 금지", "하나의 지출을 여러 건으로 나누어 청구할 수 없다."
-    ),
-    Clause("경비규정", "제22조", "청구 기한", "경비는 지출한 날부터 30일 안에 청구한다."),
-    Clause("보안규정", "제5조", "비밀번호 변경", "사내 시스템 비밀번호는 90일마다 바꾼다."),
-]
+def load_clauses() -> list[Clause]:
+    return [
+        Clause(
+            policy.title,
+            f"{article.number} {p.number}항" if p.number else article.number,
+            p.title,
+            p.text,
+        )
+        for policy in policies()
+        for chapter in policy.chapters
+        for article in chapter.articles
+        for p in article.paragraphs
+    ]
+
+
+CLAUSES: list[Clause] = load_clauses()

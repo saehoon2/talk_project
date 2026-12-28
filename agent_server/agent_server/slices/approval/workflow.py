@@ -8,6 +8,7 @@ from collections.abc import Callable
 from typing import Any, Literal
 
 from agent_server.core.notify import Notifier, NotifyError
+from agent_server.slices.approval.advice import advise
 from agent_server.slices.approval.store import (
     STATUS_NAMES,
     Claim,
@@ -16,16 +17,32 @@ from agent_server.slices.approval.store import (
     Status,
 )
 
+NAMES = {"kim": "김민준", "lee": "이서연", "park": "박지호", "choi": "최유나"}  # 가상회사 직원
 TEAM_LEADS = {"영업팀": "lee"}  # 가상회사 조직도 (부서 → 팀장). 실제로는 인사 정보에서 가져온다
 FINANCE_REVIEWER = "park"
 FINAL: tuple[Status, ...] = ("approved", "rejected")  # 결재가 끝난 상태
 
 # 결재가 끝났을 때 부를 함수 (v1.1 결재 문서화). 이 슬라이스는 그 함수가 무엇을 하는지 모른다
 OnFinal = Callable[[Claim, list[HistoryEntry]], None]
+Decision = Literal["approve", "reject", "ask_fix"]
 
 
 class ApprovalError(Exception):
     """이 단계에서 이 사람이 할 수 없는 결재 (역할·소속·단계가 맞지 않음)."""
+
+
+def name(user_id: str) -> str:
+    return NAMES.get(user_id, user_id)
+
+
+def route(user_id: str, dept: str, exception: bool) -> list[str]:
+    """이 청구를 누가 차례로 결재하는지 (화면에 미리 보여 준다)."""
+    lead, finance = TEAM_LEADS.get(dept, ""), f"재무팀 {name(FINANCE_REVIEWER)}"
+    if not lead:
+        return ["결재자 없음"]
+    if lead == user_id:
+        return [finance]
+    return [f"팀장 {name(lead)}", *([finance] if exception else [])]
 
 
 def summary(claim: Claim) -> dict[str, Any]:
@@ -39,6 +56,7 @@ def summary(claim: Claim) -> dict[str, Any]:
         "status": claim.status,
         "status_name": STATUS_NAMES[claim.status],
         "version": claim.version,
+        "details": claim.details,
     }
 
 
@@ -61,6 +79,7 @@ class ApprovalService:
         receipt_id: str,
         exception: bool,
         reason: str,
+        details: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         existing = self._store.find_by_receipt(user_id, receipt_id)
         if existing is not None:  # 같은 영수증을 다시 제출 = 처음 것을 그대로 (멱등)
@@ -68,16 +87,40 @@ class ApprovalService:
         lead = TEAM_LEADS.get(dept)
         if lead is None:
             return {"submitted": False, "problems": [f"{dept}의 결재자가 없습니다"]}
+        # 자기 청구는 결재할 수 없다(위임전결규정 제5조): 팀장의 청구는 재무팀이 결재한다
+        own = lead == user_id
+        approver = FINANCE_REVIEWER if own else lead
+        first: Status = "finance_review" if own else "submitted"
         claim = self._store.add(
-            Claim("", user_id, dept, category, amount, receipt_id, exception, reason)
+            Claim(
+                "",
+                user_id,
+                dept,
+                category,
+                amount,
+                receipt_id,
+                exception,
+                reason,
+                first,
+                details=details or {},
+            )
         )
         self._record(claim, "submit", user_id, "", "")
         kind = "예외 승인 요청" if exception else "경비 청구"
-        self._notify(lead, f"{user_id}님이 {kind} {claim.claim_no}({amount:,}원)을 올렸어요.")
-        return {"submitted": True, "created": True, "approver": lead, **summary(claim)}
+        self._notify(
+            approver, f"{name(user_id)}님이 {kind} {claim.claim_no}({amount:,}원)을 올렸어요."
+        )
+        return {"submitted": True, "created": True, "approver": approver, **summary(claim)}
 
     def my_claims(self, user_id: str) -> list[dict[str, Any]]:
-        return [summary(c) for c in self._store.list_where(user_id=user_id)]
+        return [self._mine(c) for c in self._store.list_where(user_id=user_id)]
+
+    def _mine(self, claim: Claim) -> dict[str, Any]:
+        asked = ""
+        if claim.status == "needs_fix":
+            history = self._store.history(claim.claim_no)
+            asked = next(h.comment for h in reversed(history) if h.action == "ask_fix")
+        return {**summary(claim), "fix_request": asked}
 
     # ── 결재 슬라이스의 도구가 쓰는 창구 ───────────────────────
     def inbox(self, role: str, dept: str) -> list[dict[str, Any]]:
@@ -87,13 +130,22 @@ class ApprovalService:
             found = self._store.list_where(statuses=("finance_review",))
         else:
             found = []
-        return [summary(c) for c in found]
+        return [self._reviewed(c) for c in found]
+
+    def _reviewed(self, claim: Claim) -> dict[str, Any]:
+        advice = advise(claim, self._store.list_where(user_id=claim.user_id))
+        return {
+            **summary(claim),
+            "advice": advice.verdict,
+            "advice_reasons": advice.reasons,
+            "advice_cites": advice.cites,
+        }
 
     def decide(
         self,
         claim_no: str,
         version: int,
-        decision: Literal["approve", "reject"],
+        decision: Decision,
         *,
         actor: str,
         role: str,
@@ -103,6 +155,8 @@ class ApprovalService:
         claim = self._store.get(claim_no)
         if claim is None:
             raise ApprovalError(f"없는 청구입니다: {claim_no}")
+        if claim.user_id == actor:
+            raise ApprovalError("자기가 올린 청구는 직접 결재할 수 없습니다 (위임전결규정 제5조)")
         if claim.status == "submitted":
             if role != "team_lead" or claim.dept != dept:
                 raise ApprovalError("팀장 결재는 같은 부서 팀장만 할 수 있습니다")
@@ -112,17 +166,38 @@ class ApprovalService:
             if role != "finance":
                 raise ApprovalError("재무 심사는 재무팀만 할 수 있습니다")
             approved, action = "approved", "final_approve"
+        elif claim.status == "needs_fix":
+            raise ApprovalError("신청자의 보완을 기다리는 청구입니다")
         else:
             raise ApprovalError(f"이미 결재가 끝난 청구입니다 ({STATUS_NAMES[claim.status]})")
         if decision == "reject":
             approved, action = "rejected", "reject"
+        elif decision == "ask_fix":
+            approved, action = "needs_fix", "ask_fix"
         changed = self._store.change_status(
             claim_no, version, approved
         )  # 버전이 다르면 ConflictError
         self._record(changed, action, actor, claim.status, comment)
-        self._announce(changed)
+        self._announce(changed, comment)
         if changed.status in FINAL and self._on_final is not None:
             self._on_final(changed, self._store.history(claim_no))
+        return summary(changed)
+
+    def answer_fix(self, claim_no: str, *, user_id: str, comment: str) -> dict[str, Any]:
+        """보완 요청에 답하고 다시 올린다. 결재는 처음(팀장)부터 다시 받는다."""
+        claim = self._store.get(claim_no)
+        if claim is None or claim.user_id != user_id:
+            raise ApprovalError(f"내 청구가 아닙니다: {claim_no}")
+        if claim.status != "needs_fix":
+            raise ApprovalError("보완 요청을 받은 청구가 아닙니다")
+        lead = TEAM_LEADS[claim.dept]
+        own = lead == user_id
+        changed = self._store.change_status(
+            claim_no, claim.version, "finance_review" if own else "submitted"
+        )
+        self._record(changed, "answer_fix", user_id, claim.status, comment)
+        text = f"{name(user_id)}님이 {claim_no}을(를) 보완해 다시 올렸어요: {comment}"
+        self._notify(FINANCE_REVIEWER if own else lead, text)
         return summary(changed)
 
     def history(self, claim_no: str) -> list[HistoryEntry]:
@@ -132,9 +207,12 @@ class ApprovalService:
         entry = HistoryEntry(claim.claim_no, action, actor, before, claim.status, comment)
         self._store.add_history(entry)
 
-    def _announce(self, claim: Claim) -> None:
+    def _announce(self, claim: Claim, comment: str) -> None:
         state = STATUS_NAMES[claim.status]
-        self._notify(claim.user_id, f"경비 청구 {claim.claim_no}({claim.amount:,}원): {state}")
+        note = f" — {comment}" if comment else ""
+        self._notify(
+            claim.user_id, f"경비 청구 {claim.claim_no}({claim.amount:,}원): {state}{note}"
+        )
         if claim.status == "finance_review":
             self._notify(
                 FINANCE_REVIEWER, f"예외 승인 요청 {claim.claim_no}이(가) 재무 심사를 기다려요."

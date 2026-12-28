@@ -1,10 +1,26 @@
 {% extends "base.html" %}
 {% block body %}
-<h2>업무도우미</h2>
-<p>예: “출장 숙박비 한도가 얼마야?” · “어제 거래처 4명 점심 18만 원 r-1124 청구해 줘” · “결재함 보여 줘”</p>
-<div id="turns">{% block turns %}{% endblock %}</div>
-<form hx-post="/chat/send" hx-target="#turns" hx-swap="beforeend" hx-on::after-request="this.reset()">
-  <input name="text" placeholder="업무도우미에게 말하기" style="width:75%" required>
-  <button>보내기</button>
-</form>
+<div id="turns" aria-live="polite">
+  <div class="bubble"><div class="faint">업무도우미</div>
+    <div class="text">안녕하세요, {{ display_name }} 님. 경비 청구, 규정 질문, 결재 진행 확인을 도와드려요.
+영수증을 붙이고 어떤 지출인지 말해 주세요.</div></div>
+</div>
+{% endblock %}
+{% block foot %}
+<div class="ask">
+  <form id="ask" hx-post="/chat/send" hx-target="#turns" hx-swap="beforeend" hx-encoding="multipart/form-data" hx-disabled-elt="#ask button">
+    <input name="text" placeholder="업무도우미에게 말하기 (예: 어제 거래처 4명이랑 점심 먹었어. 18만 원 청구해 줘)" aria-label="업무도우미에게 말하기" autocomplete="off" autofocus>
+    <label class="clip" title="영수증 붙이기 (JPG, PNG, PDF)">📎 <span id="picked" class="sub">영수증</span>
+      <input type="file" name="receipt" accept=".jpg,.jpeg,.png,.pdf" aria-label="영수증 붙이기"></label>
+    <span class="wait sub">확인 중…</span>
+    <button class="primary">보내기</button>
+  </form>
+</div>
+<script>
+  const ask = document.getElementById("ask"), picked = document.getElementById("picked");
+  ask.receipt.addEventListener("change", () => { picked.textContent = ask.receipt.files[0]?.name ?? "영수증"; });
+  ask.addEventListener("htmx:afterRequest", () => {
+    ask.reset(); picked.textContent = "영수증"; window.scrollTo(0, document.body.scrollHeight);
+  });
+</script>
 {% endblock %}

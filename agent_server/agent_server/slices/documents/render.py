@@ -11,13 +11,15 @@ from fpdf import FPDF
 from agent_server.slices.documents.store import KST, DecidedClaim
 
 FONT = os.environ.get("HTK_PDF_FONT", "/usr/share/fonts/truetype/nanum/NanumGothic.ttf")
-CATEGORY_NAMES = {"meal": "식대", "taxi": "택시비", "hotel": "숙박비"}
+CATEGORY_NAMES = {"meal": "식대", "taxi": "택시비", "lodging": "숙박비"}
 STATUS_NAMES = {"approved": "승인", "rejected": "반려"}
 ACTION_NAMES = {
     "submit": "청구",
     "approve": "팀장 결재",
     "final_approve": "재무 승인",
     "reject": "반려",
+    "ask_fix": "보완 요청",
+    "answer_fix": "보완 제출",
 }
 
 

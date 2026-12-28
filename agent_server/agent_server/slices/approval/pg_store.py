@@ -4,6 +4,7 @@ from typing import Any
 
 import psycopg
 from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
 
 from agent_server.slices.approval.store import (
     Claim,
@@ -14,7 +15,8 @@ from agent_server.slices.approval.store import (
 )
 
 COLUMNS = (
-    "claim_no, user_id, dept, category, amount, receipt_id, exception, reason, status, version"
+    "claim_no, user_id, dept, category, amount, receipt_id, exception, reason, status, version,"
+    " details"
 )
 
 
@@ -30,7 +32,8 @@ class PostgresClaimStore:
             with self._connect() as conn:
                 row = conn.execute(
                     "INSERT INTO expense_claims (user_id, dept, category, amount, receipt_id,"
-                    " exception, reason, status) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)"
+                    " exception, reason, status, details)"
+                    " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)"
                     f" RETURNING {COLUMNS}",
                     (
                         claim.user_id,
@@ -41,6 +44,7 @@ class PostgresClaimStore:
                         claim.exception,
                         claim.reason,
                         claim.status,
+                        Jsonb(claim.details),
                     ),
                 ).fetchone()
         except psycopg.errors.UniqueViolation as exc:  # UNIQUE (user_id, receipt_id)

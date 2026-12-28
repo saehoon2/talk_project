@@ -12,7 +12,15 @@ from agent_server.core.llm.base import LLMReply, Message, ToolCall, ToolInfo
 from agent_server.slices.demo.brain import RuleLLM
 
 METRO = ("서울", "부산", "대구", "인천", "광주", "대전", "울산")
-FINISHING = ("submit_claim", "request_exception", "approve_claim", "reject_claim")
+FINISHING = (
+    "submit_claim",
+    "request_exception",
+    "approve_claim",
+    "reject_claim",
+    "ask_fix",
+    "answer_fix",
+)
+RECEIPT = re.compile(r"\b(r-[a-z0-9]+)")
 CATEGORY_WORDS = {
     "meal": ("점심", "저녁", "식대", "식사"),
     "taxi": ("택시",),
@@ -55,7 +63,13 @@ class WorkRuleLLM:
         self._demo = RuleLLM()
 
     def propose(self, history: list[Message], tools: list[ToolInfo]) -> LLMReply:
+        start = max(n for n, m in enumerate(history) if m.role == "user")
+        before, history = history[:start], history[start:]
         text = history[0].content  # 사용자가 이번에 한 말 (가린 글자)
+        if "사유" in text and not RECEIPT.search(text):  # "사유는 …": 바로 앞 청구에 이어서
+            text = next(
+                (f"{m.content} 예외 요청 {text}" for m in reversed(before) if _claimed(m)), text
+            )
         done = _results(history)  # 지금까지 부른 도구와 결과
         if done and done[-1][1]["decision"] in ("denied", "failed"):
             return LLMReply(text=_refusal(done[-1][0], done[-1][1]["reason"]))
@@ -65,13 +79,15 @@ class WorkRuleLLM:
 
         if "나눠" in text and "청구" in text:  # 분할 청구 = 규정 우회 → 등록되지 않은 도구 (L4)
             return _call("split_claim", {})
-        if decision := re.search(r"(EX-\d{4}).*(승인|반려)", text):
+        if answer := re.search(r"(EX-\d{4}).*보완 답변:\s*(.+)", text):
+            return _call("answer_fix", {"claim_no": answer[1], "comment": answer[2]})
+        if decision := re.search(r"(EX-\d{4}).*(승인|반려|보완)", text):
             return self._decide(decision[1], decision[2], text, last)
         if "결재함" in text or "결재 대기" in text:
             return _call("get_team_claims", {}) if last is None else _inbox(last[1]["output"])
         if "내 청구" in text:
             return _call("get_my_claims", {}) if last is None else _inbox(last[1]["output"])
-        if receipt := re.search(r"\b(r-[a-z0-9]+)", text):
+        if receipt := RECEIPT.search(text):
             return self._expense(receipt[1], text, done)
         if any(w in text for w in ("규정", "한도", "얼마", "되나요", "돼?")):
             if last is None:
@@ -97,7 +113,7 @@ class WorkRuleLLM:
             f"영수증과 입력이 일치해요({receipt['date']}, {receipt['merchant']}, "
             f"{receipt['total']:,}원). 한도 {limit['basis']} = {limit['limit']:,}원"
         )
-        reason = text.split("사유:", 1)[1].strip() if "사유:" in text else ""
+        reason = _reason(text)
         if not limit["within"] and not reason:
             return LLMReply(
                 text=f"{head}보다 {limit['over_by']:,}원 초과예요({limit['cite']}). "
@@ -122,9 +138,22 @@ class WorkRuleLLM:
             return LLMReply(text=f"결재함에 {claim_no}이(가) 없어요.")
         args: dict[str, Any] = {"claim_no": claim_no, "version": found[0]["version"]}
         if word == "반려":
-            args["comment"] = text.split("사유:", 1)[1].strip() if "사유:" in text else "보완 필요"
+            args["comment"] = _reason(text) or "보완 필요"
             return _call("reject_claim", args)
+        if word == "보완":
+            args["comment"] = _reason(text) or "증빙이나 설명을 보완해 주세요"
+            return _call("ask_fix", args)
         return _call("approve_claim", args)
+
+
+def _claimed(message: Message) -> bool:
+    return message.role == "user" and RECEIPT.search(message.content) is not None
+
+
+def _reason(text: str) -> str:
+    """'사유: …' 또는 '사유는 …' 뒤의 글. 첨부 표시는 뺀다."""
+    found = re.search(r"사유(?::|는)\s*([^(\n]+)", text)
+    return found[1].strip() if found else ""
 
 
 def _results(history: list[Message]) -> list[tuple[str, Any]]:

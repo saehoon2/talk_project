@@ -14,6 +14,7 @@ from agent_server.admin_api import create_admin_router
 from agent_server.api import create_app
 from agent_server.brain import WorkRuleLLM
 from agent_server.core.agent.loop import Agent, describe
+from agent_server.core.agent.memory import MemoryConversations
 from agent_server.core.agent.pending import MemoryPendingStore, PendingStore
 from agent_server.core.audit import MemoryAuditLog
 from agent_server.core.guard import BudgetLLM, Counter, MemoryCounter, RateLimiter, RedisCounter
@@ -43,6 +44,7 @@ from agent_server.slices.documents.store import (
 from agent_server.slices.expense import tools as expense
 from agent_server.slices.expense.reader_openai import OpenAIReceiptReader
 from agent_server.slices.expense.receipt import ReceiptReader, SampleReceiptReader
+from agent_server.slices.expense.uploads import ReceiptBox
 from agent_server.slices.policy_qa import tools as policy_qa
 from agent_server.slices.policy_qa.clauses import CLAUSES
 from agent_server.slices.policy_qa.embed_openai import OpenAIEmbedder
@@ -53,6 +55,7 @@ from agent_server.slices.policy_qa.search import (
     MemoryPolicyIndex,
     PolicyIndex,
 )
+from agent_server.work_api import create_work_router
 
 
 def build_app() -> FastAPI:
@@ -84,16 +87,19 @@ def build_app() -> FastAPI:
 
     documents = DocumentService(documents_store, audit, ThreadJobQueue())
     on_final = document_hook(documents)
-    registry = build_registry(notifier, claims, index, build_reader(), on_final)
+    receipts = build_receipts()
+    registry = build_registry(notifier, claims, index, receipts, on_final)
+    harness = Harness(registry, audit)
     counter = build_counter()
     llm = build_llm()
     daily_calls = int(os.environ.get("HTK_DAILY_LLM_CALLS", "0"))  # 0 = 한도 없음
     if daily_calls:
         llm = BudgetLLM(llm, counter, daily_calls)
-    agent = Agent(llm, Harness(registry, audit), describe(registry), pending)
+    agent = Agent(llm, harness, describe(registry), pending, memory=MemoryConversations())
     limit = int(os.environ.get("HTK_RATE_LIMIT", "20"))  # 한 사람이 1분에 보낼 수 있는 말 수
     app = create_app(public_key, agent, RateLimiter(counter, limit, 60))
     app.include_router(create_admin_router(public_key, audit, documents))
+    app.include_router(create_work_router(public_key, harness, receipts))
     return app
 
 
@@ -149,6 +155,14 @@ def build_embedder() -> Embedder:
     if os.environ.get("HTK_EMBEDDER", "hash") == "openai":
         return OpenAIEmbedder(httpx.Client(timeout=30.0), os.environ["OPENAI_API_KEY"])
     return HashEmbedder()
+
+
+def build_receipts() -> ReceiptBox:
+    """올린 영수증은 OpenAI 판독기로 읽고, 연습용 번호(r-1124 등)는 연습용 판독기로 읽는다."""
+    reader = build_reader()
+    files = reader if isinstance(reader, OpenAIReceiptReader) else None
+    root = Path(os.environ.get("HTK_RECEIPT_DIR", "receipts"))
+    return ReceiptBox(root, SampleReceiptReader(), files)
 
 
 def build_reader() -> ReceiptReader:

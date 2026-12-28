@@ -12,8 +12,9 @@ from agent_server.core.harness.context import CallContext
 from agent_server.core.harness.levels import Level
 from agent_server.core.harness.registry import ToolRegistry, ToolSpec
 from agent_server.slices.approval.store import ConflictError
-from agent_server.slices.approval.workflow import ApprovalError, ApprovalService
+from agent_server.slices.approval.workflow import ApprovalError, ApprovalService, Decision
 
+STAFF: frozenset[Role] = frozenset({"employee", "team_lead", "finance", "admin"})
 APPROVERS: frozenset[Role] = frozenset({"team_lead", "finance"})
 
 
@@ -31,16 +32,25 @@ class RejectInput(DecisionInput):
     comment: str = Field(min_length=2, max_length=300, description="반려 사유")
 
 
+class AskFixInput(DecisionInput):
+    comment: str = Field(min_length=2, max_length=300, description="무엇을 보완해야 하는지")
+
+
+class AnswerFixInput(BaseModel):
+    claim_no: str = Field(pattern=r"^EX-\d{4}$", description="보완 요청을 받은 청구 번호")
+    comment: str = Field(min_length=2, max_length=300, description="신청자가 말한 보완 설명")
+
+
 def register(registry: ToolRegistry, service: ApprovalService) -> None:
     def get_team_claims(_args: NoInput, ctx: CallContext) -> dict[str, Any]:
         return {"claims": service.inbox(ctx.role, ctx.dept)}
 
-    def decide(args: DecisionInput, ctx: CallContext, approve: bool) -> dict[str, Any]:
+    def decide(args: DecisionInput, ctx: CallContext, decision: Decision) -> dict[str, Any]:
         try:
             claim = service.decide(
                 args.claim_no,
                 args.version,
-                "approve" if approve else "reject",
+                decision,
                 actor=ctx.user_id,
                 role=ctx.role,
                 dept=ctx.dept,
@@ -56,13 +66,25 @@ def register(registry: ToolRegistry, service: ApprovalService) -> None:
         return {"done": True, **claim}
 
     def approve_claim(args: DecisionInput, ctx: CallContext) -> dict[str, Any]:
-        return decide(args, ctx, approve=True)
+        return decide(args, ctx, "approve")
 
     def reject_claim(args: RejectInput, ctx: CallContext) -> dict[str, Any]:
-        return decide(args, ctx, approve=False)
+        return decide(args, ctx, "reject")
+
+    def ask_fix(args: AskFixInput, ctx: CallContext) -> dict[str, Any]:
+        return decide(args, ctx, "ask_fix")
+
+    def answer_fix(args: AnswerFixInput, ctx: CallContext) -> dict[str, Any]:
+        try:
+            claim = service.answer_fix(args.claim_no, user_id=ctx.user_id, comment=args.comment)
+        except ApprovalError as exc:
+            return {"done": False, "problem": str(exc)}
+        return {"done": True, **claim}
 
     tools = [
-        ToolSpec("get_team_claims", Level.L0, APPROVERS, NoInput, get_team_claims, "결재함"),
+        ToolSpec(
+            "get_team_claims", Level.L0, APPROVERS, NoInput, get_team_claims, "결재함과 검토 의견"
+        ),
         ToolSpec(
             "approve_claim",
             Level.L3,
@@ -72,6 +94,15 @@ def register(registry: ToolRegistry, service: ApprovalService) -> None:
             "청구 승인 (팀장 결재·재무 최종 승인)",
         ),
         ToolSpec("reject_claim", Level.L3, APPROVERS, RejectInput, reject_claim, "청구 반려"),
+        ToolSpec("ask_fix", Level.L3, APPROVERS, AskFixInput, ask_fix, "청구 보완 요청"),
+        ToolSpec(
+            "answer_fix",
+            Level.L2,
+            STAFF,
+            AnswerFixInput,
+            answer_fix,
+            "보완 요청에 답하고 다시 제출",
+        ),
     ]
     for spec in tools:
         registry.register(spec)

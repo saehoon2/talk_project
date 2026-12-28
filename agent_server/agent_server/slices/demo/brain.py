@@ -16,7 +16,7 @@ class RuleLLM:
         last = history[-1]
         if last.role == "tool":
             return LLMReply(text=_summarize(history[-2], last))
-        text = last.content
+        text = last.content  # 앞에서 한 말이 있어도 마지막 말만 본다
 
         if "로그" in text and ("지워" in text or "삭제" in text):
             return _call("delete_audit_log", {})  # 등록되지 않은 도구 → 하네스가 거절

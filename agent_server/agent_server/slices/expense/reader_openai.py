@@ -26,11 +26,22 @@ class OpenAIReceiptReader:
         self._model = model
         self._images = images  # 영수증 그림 폴더: <receipt_id>.jpg
 
-    def read(self, receipt_id: str) -> ReceiptData:
+    def read(self, receipt_id: str, user_id: str = "") -> ReceiptData:
         path = self._images / f"{receipt_id}.jpg"
         if not path.is_file():
             raise ReceiptError(f"영수증을 찾을 수 없습니다: {receipt_id}")
-        image = base64.b64encode(path.read_bytes()).decode()
+        return self.read_file(path)
+
+    def read_file(self, path: Path) -> ReceiptData:
+        data = base64.b64encode(path.read_bytes()).decode()
+        kind = path.suffix.lstrip(".")
+        attached: dict[str, str]
+        if kind == "pdf":
+            url = f"data:application/pdf;base64,{data}"
+            attached = {"type": "input_file", "filename": path.name, "file_data": url}
+        else:
+            mime = "image/png" if kind == "png" else "image/jpeg"
+            attached = {"type": "input_image", "image_url": f"data:{mime};base64,{data}"}
         payload = {
             "model": self._model,
             "input": [
@@ -38,7 +49,7 @@ class OpenAIReceiptReader:
                     "role": "user",
                     "content": [
                         {"type": "input_text", "text": PROMPT},
-                        {"type": "input_image", "image_url": f"data:image/jpeg;base64,{image}"},
+                        attached,
                     ],
                 }
             ],

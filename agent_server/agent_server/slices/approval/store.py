@@ -2,12 +2,13 @@
 
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
-from typing import Literal, Protocol
+from typing import Any, Literal, Protocol
 
-Status = Literal["submitted", "finance_review", "approved", "rejected"]
+Status = Literal["submitted", "finance_review", "needs_fix", "approved", "rejected"]
 STATUS_NAMES: dict[str, str] = {
     "submitted": "팀장 결재 대기",
     "finance_review": "재무 심사 대기",
+    "needs_fix": "보완 요청",
     "approved": "승인 완료",
     "rejected": "반려",
 }
@@ -25,12 +26,13 @@ class Claim:
     reason: str
     status: Status = "submitted"
     version: int = 1  # 바뀔 때마다 1씩 커진다
+    details: dict[str, Any] = field(default_factory=dict)  # 영수증·한도 검사 결과
 
 
 @dataclass(frozen=True)
 class HistoryEntry:
     claim_no: str
-    action: str  # submit · approve · final_approve · reject
+    action: str  # submit · approve · final_approve · reject · ask_fix · answer_fix
     actor: str
     from_status: str
     to_status: str

@@ -6,19 +6,16 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from shared.admin_api import AuditRow, DocumentQuery, DocumentRow
 from shared.claims import TokenClaims
 
 from agent_server.core.audit import AuditReader
-from agent_server.security import InvalidTokenError, verify_access_token
+from agent_server.security import claims_dependency
 from agent_server.slices.documents.service import (
     DocumentAccessError,
     DocumentService,
 )
 from agent_server.slices.documents.store import Document, Filters
-
-bearer = HTTPBearer(auto_error=False)
 
 
 def create_admin_router(
@@ -26,17 +23,7 @@ def create_admin_router(
 ) -> APIRouter:
     router = APIRouter()
 
-    def current_claims(
-        cred: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
-    ) -> TokenClaims:
-        if cred is None:
-            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "토큰이 필요합니다")
-        try:
-            return verify_access_token(cred.credentials, public_key_pem)
-        except InvalidTokenError as exc:
-            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "토큰이 올바르지 않습니다") from exc
-
-    Claims = Annotated[TokenClaims, Depends(current_claims)]
+    Claims = Annotated[TokenClaims, Depends(claims_dependency(public_key_pem))]
 
     @router.get("/admin/audit")
     def audit_log(

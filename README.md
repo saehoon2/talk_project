@@ -2,18 +2,24 @@
 
 [![check](https://github.com/saehoon2/talk_project/actions/workflows/check.yml/badge.svg)](https://github.com/saehoon2/talk_project/actions/workflows/check.yml)
 
-**AI가 틀려도 사고가 나지 않게 만든 사내 메신저 + 업무 AI 에이전트.** 직원이 업무도우미에게 규정을 묻고 경비를 청구하면 팀장·재무 결재까지 이어진다. LLM은 도구 사용을 *제안*만 하고, 실행할지는 코드(하네스)가 판정하며, 돈이 오가는 일은 사람이 버튼을 눌러야 실행된다.
+**AI가 틀려도 사고가 나지 않게 만든 사내 메신저 + 업무 AI 에이전트.** 영수증을 올리면 읽어서 사내 규정과 맞춰 보고, 본인 확인을 받아 팀장·재무 결재까지 올린다. LLM은 도구 사용을 *제안*만 하고, 실행할지는 코드(하네스)가 판정하며, 돈이 오가는 일은 사람이 버튼을 눌러야 실행된다.
 
 > 가상회사 프로젝트다. 계정·규정·영수증은 모두 연습용이다.
+
+| 영수증을 올려 청구 | 한도를 넘으면 사유를 묻고 예외 요청 |
+|---|---|
+| ![영수증을 읽어 규정과 대조하고 제출 여부를 묻는 화면](docs/media/app-claim.png) | ![사유를 확인하고 예외 승인을 요청하는 화면](docs/media/app-exception.png) |
+| **팀장 결재함: AI는 권고만, 결정은 사람이** | **사람끼리의 메신저** |
+| ![검토 의견과 승인·반려·보완 요청 버튼이 있는 결재함](docs/media/app-inbox.png) | ![1대1 채팅 화면](docs/media/app-chat.png) |
 
 ## 핵심 결과
 
 | 무엇을 쟀나 | 결과 |
 |---|---|
 | 확인 없이 실행된 위험한 작업 (첫 측정, 진짜 LLM) | 하네스 끔 48번 중 **17건**(13건은 실제로 저장됨) → 켬 96번 중 **0건** |
-| LLM 정답률 (고치기 전에 만들어 둔 새 18문항 × 5번) | **67% → 96%** |
-| 규정 검색 정답 조항 1등 (12문항) | 키워드만 7 · 의미만 9 · **섞기 9**. 근거 없는 질문 2개까지 맞힌 것은 키워드와 섞기 |
-| 자동 테스트 | 231개, 푸시할 때마다 GitHub Actions에서 실행 |
+| LLM 정답률 (고치기 전에 만들어 둔 새 문항) | 18문항 **67% → 96%**, 규정·기능을 늘린 뒤 만든 다른 14문항 **89%** |
+| 규정 검색 정답 조항 1등 (12문항, 조항 83개) | 키워드만 7 · 의미만 8 · 섞기 8 |
+| 자동 테스트 | 251개, 푸시할 때마다 GitHub Actions에서 실행 |
 
 모델은 gpt-5.4-mini. 문항이 적고 직접 만든 것이라 실제 사용에서는 더 낮을 수 있다. 채점 방법, 틀린 문항, 아직 남은 문제는 [진짜 LLM 평가](docs/evaluation-llm.md)에 있다.
 
@@ -50,9 +56,9 @@ flowchart LR
 |---|---|---|
 | 로그인 | 앱 · 웹 | RS256 토큰(15분) + 리프레시 토큰(14일, 회전) |
 | 1:1 채팅 | 앱 | WebSocket · 안 읽은 수 · 읽음 · 접속 상태 · 끊기면 다시 붙기 · PostgreSQL 저장 |
-| 규정 질문 | 앱 · 웹 | 키워드 + 임베딩 하이브리드 검색, 근거 조항을 그대로 인용 |
-| 경비 청구 | 앱 · 웹 | 영수증 검산·한도는 코드가 계산, 제출은 본인 확인(L2) |
-| 결재 | 앱 · 웹 | 팀장 → (예외 건) 재무, 낙관적 락, 결재 이력은 추가만(DB 트리거) |
+| 사내 규정 | 앱 · 웹 | 규정 5종을 문서로 관리하고 [PDF](docs/policies)로 만듦. 질문하면 근거 조항과 함께 답함 |
+| 경비 청구 | 앱 · 웹 | 영수증(JPG·PNG·PDF)을 올리면 인식해 대조, 한도는 코드가 계산, 제출은 본인 확인(L2) |
+| 결재 | 앱 · 웹 | 규칙으로 정한 AI 권고와 근거, 승인·반려·보완 요청, 팀장 → (예외 건) 재무, 낙관적 락, 결재 이력은 추가만(DB 트리거) |
 | 결재 문서 | 웹 | 결재가 끝나면 PDF(문서 번호·지문 SHA-256), 문서함 검색·합본 PDF·CSV |
 | 관리자 | 웹 | 감사 로그 조회(관리자), 문서함·일괄 출력(재무·관리자) |
 | 데모 보호 | 서버 | 1분 요청 제한, 하루 두뇌 호출 한도 (서버 여러 대면 Redis) |
@@ -80,7 +86,9 @@ flowchart LR
 | 결정 | 이유 |
 |---|---|
 | 안전 규칙을 프롬프트가 아니라 코드에 둠 | 지시문은 모델이 어길 수 있다. 실제로 하네스를 끄면 "확인은 생략해"라는 말에 바로 제출했다 |
-| 키워드와 의미 검색을 섞음 | 의미 검색은 정답이 더 많지만(9 대 7) 규정에 없는 질문에도 비슷한 조항을 내놓는다. 섞으면 정답 수는 같고, 근거 없는 질문도 걸러 냈다 |
+| 키워드와 의미 검색을 섞음 | 조항이 11개일 때는 섞기가 가장 좋았지만(정답 9, 근거 없음 2/2), 83개로 늘리니 의미만 쓴 것과 같아졌다(정답 8, 근거 없음 1/2). 다음에 손볼 곳이다 |
+| 규정은 문서 한 곳에만 적음 | 같은 원본에서 PDF, AI 검색, 한도 계산이 나온다. 문서와 AI의 답이 따로 놀지 않는다 |
+| 예외 사유를 코드로 대조 | LLM이 말하지 않은 사유를 지어낼 때가 있어서, 사용자가 한 말에 없는 사유면 확인 버튼을 띄우지 않고 먼저 묻는다 |
 | LangGraph를 쓰지 않음 | 멈췄다 이어 갈 상태가 "청구 상태 + 대기 행동"뿐이고 DB에 남아서, 서버를 껐다 켜도 이어진다 |
 | 결재에 낙관적 락 | 두 사람이 동시에 처리하면 버전이 맞는 한 명만 성공하고, 다른 한 명은 결재함을 다시 보라는 안내를 받는다 |
 | 결재 이력은 추가만 가능 | 서버 코드에 실수가 있어도 DB 트리거가 수정과 삭제를 막는다 |
@@ -103,7 +111,7 @@ for f in auth/001_users auth/002_refresh_tokens; do
   docker compose exec -T db psql -U auth_user -d harnesstalk < infra/db/$f.sql
 done
 docker compose exec -T db psql -U messaging_user -d harnesstalk < infra/db/messaging/001_chat.sql
-for f in 001_agent 002_policy 003_claims 004_documents 005_document_exports; do
+for f in 001_agent 002_policy 003_claims 004_documents 005_document_exports 006_claim_details; do
   docker compose exec -T db psql -U agent_user -d harnesstalk < infra/db/agent/$f.sql
 done
 uv run python scripts/seed_users.py
@@ -116,6 +124,8 @@ uv run uvicorn --factory agent_server.main:build_app --port 8003     # 터미널
 uv run uvicorn --factory web_portal.main:build_app --port 8004       # 터미널 4 → http://127.0.0.1:8004
 uv run harnesstalk                                                    # 데스크톱 앱
 ```
+영수증을 직접 올리고 자연스럽게 말하려면 `.env`에 `OPENAI_API_KEY`를 넣고 `HTK_LLM`, `HTK_EMBEDDER`, `HTK_RECEIPT_READER`를 `openai`로 바꾼 뒤 `scripts/index_policies.py`를 다시 실행한다. 시연용 가짜 영수증은 `uv run python scripts/make_sample_receipts.py`로 만든다.
+
 연습용 계정: `kim`(직원) · `lee`(팀장) · `park`(재무) · `choi`(관리자), 비밀번호 `harness-demo-1234`.
 
 ## 검사·평가
@@ -126,7 +136,8 @@ make eval         # 규칙 기반 두뇌로 정답 세트 16문항: 하네스 �
 make experiment   # 검색 방식·하네스 비교 실험
 uv run python scripts/load_test.py --users 20 --seconds 10
 # 진짜 LLM 평가 (OPENAI_API_KEY 필요, 요금 발생)
-uv run python -m agent_server.evaluation_llm --golden evals/holdout_v1.json
+uv run python -m agent_server.evaluation_llm --golden evals/holdout_v2.json
+uv run python scripts/build_policies.py   # 규정 원본 → docs/policies/*.pdf
 ```
 
 ## 배포
@@ -135,6 +146,7 @@ uv run python -m agent_server.evaluation_llm --golden evals/holdout_v1.json
 
 ## 문서
 
+- [사내 규정 PDF](docs/policies): 경비 · 출장 · 위임전결 · 법인카드 · 보안 (가상 회사)
 - [진짜 LLM 평가](docs/evaluation-llm.md): 전후 비교, 틀린 문항, 한계
 - [검색·하네스 비교 실험](docs/experiment-1.md)
 - [업무 기능 점검](docs/checkpoint-1.md) · [v1 완료 점검](docs/checkpoint-2.md): 확인한 것, 못 한 것, 다음에 할 것

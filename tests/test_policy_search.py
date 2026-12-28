@@ -22,7 +22,7 @@ def test_조사가_붙어도_키워드_점수가_남는다() -> None:
 
 
 def test_조항은_인용할_이름을_가진다() -> None:
-    assert CLAUSES[1].cite == "출장규정 제7조 2항"
+    assert {"출장규정 제7조 2항", "경비규정 제20조"} <= {c.cite for c in CLAUSES}
     assert len({c.cite for c in CLAUSES}) == len(CLAUSES)  # 같은 조항이 두 번 있지 않다
 
 

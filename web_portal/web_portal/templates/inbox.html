@@ -1,0 +1,34 @@
+{% extends "base.html" %}{% import "_parts.html" as p %}
+{% block title %}결재함{% endblock %}
+{% block body %}
+<h2>결재함 <span class="sub" style="font-size:15px;font-weight:400">결재 대기 {{ claims|length }}건</span></h2>
+{% if message %}<p class="notice">{{ message }}</p>{% endif %}
+{% if chosen %}
+<div class="two">
+  <nav aria-label="결재 대기">
+    {% for c in claims %}
+    <a class="item" href="/inbox?no={{ c.claim_no }}" {{ 'aria-current="true"'|safe if c.claim_no == chosen.claim_no }}>
+      <b>{{ c.claim_no }} {{ c.user_name }}</b> · {{ "{:,}".format(c.amount) }}원<br><span class="sub">{{ c.title }}{{ " · 예외 요청" if c.exception }}</span><br>{{ p.advice(c) }}</a>
+    {% endfor %}
+  </nav>
+  <section>
+    <h2>{{ chosen.claim_no }} · {{ chosen.title }}{{ " 예외 요청" if chosen.exception }}</h2>
+    <dl><dt>신청자</dt><dd>{{ chosen.user_name }}</dd>
+      <dt>금액</dt><dd>{{ "{:,}".format(chosen.amount) }}원{% if chosen.limit_text %} ({{ chosen.limit_text }}){% endif %}</dd>
+      {% if chosen.merchant %}<dt>영수증</dt><dd>{{ chosen.receipt_date }} · {{ chosen.merchant }}</dd>{% endif %}
+      {% if chosen.reason %}<dt>신청 사유</dt><dd>{{ chosen.reason }}</dd>{% endif %}</dl>
+    <p class="sub" style="margin:14px 0 0">AI 검토 의견 {{ p.advice(chosen) }}</p>
+    <div class="opinion"><ul>{% for r in chosen.advice_reasons %}<li>{{ r }}</li>{% endfor %}</ul>{{ p.cites(chosen.cites) }}</div>
+    <p class="sub" style="margin:0">결재 흐름</p>{{ p.steps(chosen) }}
+    <form method="post" action="/claims/{{ chosen.claim_no }}/approve">
+      <input type="hidden" name="version" value="{{ chosen.version }}">
+      <input name="comment" placeholder="의견 (반려·보완 요청은 꼭 적어 주세요)" aria-label="의견" maxlength="300" style="width:100%">
+      <div class="actions">
+        <button class="primary">{{ "승인 (재무팀으로)" if chosen.exception and chosen.status == "submitted" else "승인" }}</button>
+        <button formaction="/claims/{{ chosen.claim_no }}/reject">반려</button>
+        <button formaction="/claims/{{ chosen.claim_no }}/fix">보완 요청</button></div></form>
+    <p class="faint">AI는 권고만 합니다 · 결재 기록과 판단 근거는 감사 로그에 남습니다</p>
+  </section>
+</div>
+{% else %}<p class="sub">결재를 기다리는 청구가 없어요.</p>{% endif %}
+{% endblock %}

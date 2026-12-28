@@ -35,7 +35,9 @@ def desk() -> FakeDesk:
 @pytest.fixture
 def harness(desk: FakeDesk) -> Harness:
     registry = ToolRegistry()
-    expense.register(registry, SampleReceiptReader(), desk, today=date(2026, 11, 26))
+    expense.register(
+        registry, SampleReceiptReader(date(2026, 11, 26)), desk, today=date(2026, 11, 26)
+    )
     return Harness(registry, MemoryAuditLog())
 
 
@@ -93,5 +95,19 @@ def test_사전_검사가_오류를_내면_실행하지_않고_실패로_남긴�
     harness: Harness, desk: FakeDesk
 ) -> None:
     result = harness.call(KIM, "submit_claim", {**MEAL, "receipt_id": "r-none"})
-    assert (result.decision, result.reason) == ("failed", "사전 검사 오류: ReceiptError")
+    assert (result.decision, result.reason) == ("failed", "영수증을 찾을 수 없습니다: r-none")
     assert desk.submitted == []
+
+
+def test_사유는_사용자가_직접_한_말이어야_한다(harness: Harness) -> None:
+    hotel = {"receipt_id": "r-hotel", "category": "lodging", "amount": 210_000, "city": "부산"}
+
+    def ask(said: str, reason: str) -> str:
+        ctx = CallContext("r1", "kim", "employee", dept="영업팀", said=said)
+        return harness.call(ctx, "request_exception", {**hotel, "reason": reason}).decision.value
+
+    said = "부산 1박 21만 원 r-hotel. 학회 때문에 근처에 다른 방이 없었어요"
+    assert ask(said, "학회로 근처에 다른 방이 없었음") == "need_confirm"  # 말투가 달라도 같은 말
+    bare = "부산 1박 21만 원 r-hotel 예외로 올려 줘"
+    assert ask(bare, "부산 출장 1박 숙박비 21만 원") == "denied"  # 청구 내용을 되풀이함
+    assert ask(bare, "출장 일정상 지정 숙소 이용이 불가피했음") == "denied"  # 지어낸 사유

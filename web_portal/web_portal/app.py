@@ -6,9 +6,10 @@ HTML은 서버가 템플릿(Jinja2)으로 만들고, 브라우저의 HTMX가 폼
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
+from urllib.parse import quote, urlencode
 
-from fastapi import FastAPI, Form, Query, Request, Response
+from fastapi import FastAPI, File, Form, Query, Request, Response, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from shared.admin_api import DocumentQuery
@@ -22,6 +23,8 @@ COOKIE = "htk_token"
 ROLE_NAMES = {"employee": "직원", "team_lead": "팀장", "finance": "재무", "admin": "관리자"}
 ADMIN_ONLY = {"admin"}
 DOCUMENT_ROLES = {"finance", "admin"}
+APPROVER_ROLES = {"team_lead", "finance"}
+MAX_RECEIPT = 5 * 1024 * 1024
 
 
 @dataclass(frozen=True)
@@ -44,7 +47,15 @@ def create_app(backend: Backend, public_key_pem: bytes, secure_cookie: bool = Fa
 
     def page(request: Request, name: str, who: Viewer | None, **values: object) -> HTMLResponse:
         context = {"me": who.claims if who else None, "role_names": ROLE_NAMES, **values}
+        if who is not None and not name.startswith("_"):  # 조각이 아닌 전체 화면에만 이름이 있다
+            context["display_name"] = display_name(who)
         return TEMPLATES.TemplateResponse(request, name, context)
+
+    def display_name(who: Viewer) -> str:
+        try:
+            return backend.me(who.token).display_name
+        except BackendError:  # 이름을 못 받아도 화면은 보여 준다
+            return who.claims.sub
 
     def to_login(message: str = "") -> RedirectResponse:
         url = f"/login?message={message}" if message else "/login"
@@ -99,15 +110,27 @@ def create_app(backend: Backend, public_key_pem: bytes, secure_cookie: bool = Fa
         return page(request, "chat.html", who)
 
     @app.post("/chat/send", response_model=None)
-    def send(request: Request, text: Annotated[str, Form()]) -> Response:
+    def send(
+        request: Request,
+        text: Annotated[str, Form()] = "",
+        receipt: Annotated[UploadFile | None, File()] = None,
+    ) -> Response:
         who = viewer(request)
         if who is None:
             return page(request, "_expired.html", None)
+        attached = receipt.filename if receipt is not None else ""
+        text = text.strip() or ("이 영수증을 확인해 줘" if attached else "")
+        if not text:
+            return Response(status_code=204)
         try:
-            reply = backend.chat(who.token, text)
+            receipt_id = None
+            if receipt is not None and attached:
+                content = receipt.file.read(MAX_RECEIPT + 1)
+                receipt_id = backend.upload(who.token, content)
+            reply = backend.chat(who.token, text, receipt_id)
         except BackendError as exc:
-            return page(request, "_turn.html", who, text=text, error=str(exc))
-        return page(request, "_turn.html", who, text=text, reply=reply)
+            return page(request, "_turn.html", who, text=text, attached=attached, error=str(exc))
+        return page(request, "_turn.html", who, text=text, attached=attached, reply=reply)
 
     @app.post("/chat/actions/{action_id}/{kind}", response_model=None)
     def act(request: Request, action_id: str, kind: str) -> Response:
@@ -122,6 +145,54 @@ def create_app(backend: Backend, public_key_pem: bytes, secure_cookie: bool = Fa
         except BackendError as exc:
             return page(request, "_result.html", who, error=str(exc))
         return page(request, "_result.html", who, rejected=True)
+
+    @app.get("/claims", response_model=None)
+    def my_claims(request: Request, message: str = "") -> Response:
+        who = viewer(request)
+        if who is None:
+            return to_login()
+        claims = list(reversed(backend.claims(who.token, "mine")))
+        return page(request, "claims.html", who, claims=claims, message=message)
+
+    @app.get("/inbox", response_model=None)
+    def inbox(request: Request, no: str = "", message: str = "") -> Response:
+        who = viewer(request)
+        if who is None:
+            return to_login()
+        if who.claims.role not in APPROVER_ROLES:
+            return page(request, "forbidden.html", who)
+        claims = backend.claims(who.token, "inbox")
+        chosen = next((c for c in claims if c.claim_no == no), claims[0] if claims else None)
+        return page(request, "inbox.html", who, claims=claims, chosen=chosen, message=message)
+
+    @app.post("/claims/{claim_no}/{action}", response_model=None)
+    def decide(
+        request: Request,
+        claim_no: str,
+        action: Literal["approve", "reject", "fix", "answer"],
+        version: Annotated[int, Form()],
+        comment: Annotated[str, Form()] = "",
+    ) -> Response:
+        who = viewer(request)
+        if who is None:
+            return to_login()
+        try:
+            message = backend.decide(who.token, claim_no, action, version, comment).message
+        except BackendError as exc:
+            message = str(exc)
+        back = "/claims" if action == "answer" else "/inbox"
+        return RedirectResponse(f"{back}?{urlencode({'message': message})}", status_code=303)
+
+    @app.get("/policies", response_model=None)
+    def policy_list(request: Request) -> Response:
+        who = viewer(request)
+        if who is None:
+            return to_login()
+        return page(request, "policies.html", who, policies=backend.policies(who.token))
+
+    @app.get("/policies/{title}.pdf", response_model=None)
+    def policy_pdf(request: Request, title: str) -> Response:
+        return passthrough(request, f"/agent/policies/{quote(title)}.pdf", None)
 
     @app.get("/admin/audit", response_model=None)
     def audit_page(request: Request, user_id: str = "", decision: str = "") -> Response:

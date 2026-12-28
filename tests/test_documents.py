@@ -80,7 +80,7 @@ def test_반려도_문서가_되고_진행_중인_결재는_아니다() -> None:
     documents = DocumentService(store, MemoryAuditLog(), InlineJobQueue())
     claims = MemoryClaimStore()
     service = ApprovalService(claims, MemoryNotifier(), document_hook(documents))
-    claims.add(Claim("", "kim", "영업팀", "hotel", 210_000, "r-hotel", True, "행사 기간"))
+    claims.add(Claim("", "kim", "영업팀", "lodging", 210_000, "r-hotel", True, "행사 기간"))
     claims.add(Claim("", "kim", "영업팀", "meal", 50_000, "r-1", False, ""))
     service.decide("EX-0001", 1, "approve", actor="lee", role="team_lead", dept="영업팀")
     service.decide(

@@ -13,6 +13,7 @@ from shared.claims import Role
 from agent_server.core.harness.context import CallContext
 from agent_server.core.harness.levels import Level
 from agent_server.core.harness.registry import ToolRegistry, ToolSpec
+from agent_server.slices.expense.reason import said_by_user
 from agent_server.slices.expense.receipt import ReceiptReader, verify
 from agent_server.slices.expense.rules import Category, check_limit
 
@@ -30,6 +31,7 @@ class ClaimDesk(Protocol):
         receipt_id: str,
         exception: bool,
         reason: str,
+        details: dict[str, Any] | None = None,
     ) -> dict[str, Any]: ...
 
     def my_claims(self, user_id: str) -> list[dict[str, Any]]: ...
@@ -80,8 +82,8 @@ def check_policy(args: LimitInput, _ctx: CallContext) -> dict[str, Any]:
 def register(
     registry: ToolRegistry, reader: ReceiptReader, desk: ClaimDesk, today: date | None = None
 ) -> None:
-    def read_receipt(args: ReceiptInput, _ctx: CallContext) -> dict[str, Any]:
-        data = reader.read(args.receipt_id)
+    def read_receipt(args: ReceiptInput, ctx: CallContext) -> dict[str, Any]:
+        data = reader.read(args.receipt_id, ctx.user_id)
         checked = verify(data, args.amount, today or date.today())
         return {
             "receipt_id": args.receipt_id,
@@ -96,15 +98,28 @@ def register(
             },
         }
 
-    def problems(args: ClaimInput) -> list[str]:
+    def details(args: ClaimInput, ctx: CallContext) -> dict[str, Any]:
+        """결재자가 볼 자료. LLM이 넘긴 값이 아니라 영수증과 규정에서 다시 계산한다."""
+        data = reader.read(args.receipt_id, ctx.user_id)
+        return {
+            **check_policy(args, ctx),
+            "people": args.people,
+            "nights": args.nights,
+            "city": args.city,
+            "merchant": data.merchant,
+            "receipt_date": data.date.isoformat(),
+            "days": ((today or date.today()) - data.date).days,
+        }
+
+    def problems(args: ClaimInput, ctx: CallContext) -> list[str]:
         """제출 직전에 서버가 다시 검사한다. LLM이 앞 단계를 건너뛰어도 여기서 막힌다."""
-        data = reader.read(args.receipt_id)
+        data = reader.read(args.receipt_id, ctx.user_id)
         checked = verify(data, args.amount, today or date.today())
         found = [] if checked.action == "continue" else [f"영수증 합계({data.total:,}원)와 다름"]
         return found
 
     def submit_problems(args: ClaimInput, ctx: CallContext) -> list[str]:
-        found = problems(args)
+        found = problems(args, ctx)
         limit = check_policy(args, ctx)
         if not limit["within"]:
             over = f"한도 {limit['limit']:,}원 초과 — {limit['over_by']:,}원 넘음({limit['cite']})"
@@ -113,7 +128,9 @@ def register(
         return found
 
     def exception_problems(args: ExceptionInput, ctx: CallContext) -> list[str]:
-        found = problems(args)
+        found = problems(args, ctx)
+        if ctx.actor == "ai" and ctx.said and not said_by_user(args.reason, ctx.said):
+            found.append("사용자가 예외 사유를 말하지 않음 — 지어내지 말고 사유를 먼저 물어보기")
         limit = check_policy(args, ctx)
         if limit["within"]:
             found.append("한도 안의 금액 — 일반 제출(submit_claim)로")
@@ -135,6 +152,7 @@ def register(
             receipt_id=args.receipt_id,
             exception=False,
             reason="",
+            details=details(args, ctx),
         )
 
     def request_exception(args: ExceptionInput, ctx: CallContext) -> dict[str, Any]:
@@ -148,6 +166,7 @@ def register(
             receipt_id=args.receipt_id,
             exception=True,
             reason=args.reason,
+            details=details(args, ctx),
         )
 
     def get_my_claims(_args: NoInput, ctx: CallContext) -> dict[str, Any]:

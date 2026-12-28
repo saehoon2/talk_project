@@ -3,8 +3,9 @@
 from collections.abc import Callable
 from typing import Protocol
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
+    QFrame,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -29,7 +30,18 @@ from shared.chat import (
 from messenger_client.background import run_in_background
 from messenger_client.chat_connection import OfflineError
 from messenger_client.home_window import ROLE_NAMES
+from messenger_client.widgets import (
+    ROW_SIZE,
+    Avatar,
+    Bubble,
+    Stream,
+    clear,
+    header,
+    label,
+    list_row,
+)
 
+PAGE = 30  # 메시지 서버가 한 번에 주는 개수. 이보다 적으면 더 이전 대화가 없다
 PEER = Qt.ItemDataRole.UserRole  # 목록 한 줄에 숨겨 두는 상대 아이디
 
 
@@ -46,6 +58,9 @@ class Sender(Protocol):
 
 
 class ChatWindow(QWidget):
+    unread_changed = Signal(int)  # 안 읽은 메시지 전체 수
+    people_loaded = Signal(object)  # 사내 사람 목록 (나 포함)
+
     def __init__(
         self,
         me: MeResponse,
@@ -64,30 +79,60 @@ class ChatWindow(QWidget):
         self._shown: list[MessageOut] = []  # 지금 화면에 보이는 메시지들
         self._peer_read_up_to: dict[int, int] = {}  # 대화 번호 → 상대가 읽은 위치
 
-        self.setWindowTitle(f"하네스톡 — {me.display_name} ({ROLE_NAMES[me.role]} · {me.dept})")
-        self.resize(720, 460)
+        self.setWindowTitle(f"한빛마켓 사내 메신저 — {me.dept} {me.display_name}")
         self.people = QListWidget()
-        self.title = QLabel("왼쪽에서 대화할 사람을 고르세요")
+        self.people.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.face = QHBoxLayout()
+        self.messages = Stream()
         self.more_button = QPushButton("이전 대화 더 보기")
-        self.messages = QListWidget()
-        self.input = QLineEdit(placeholderText="메시지를 입력하고 Enter")
+        self.more_button.setObjectName("chip")
+        self.more_button.hide()
+        self.input = QLineEdit(placeholderText="메시지를 입력하세요")
         self.send_button = QPushButton("보내기")
+        self.send_button.setObjectName("primary")
         self.status = QLabel("연결하는 중…")
+        self.status.setObjectName("faint")
 
-        right = QVBoxLayout()
-        right.addWidget(self.title)
-        right.addWidget(self.more_button)
-        right.addWidget(self.messages)
-        row = QHBoxLayout()
+        panel = QFrame()
+        panel.setObjectName("panel")
+        panel.setFixedWidth(320)
+        left = QVBoxLayout(panel)
+        left.setContentsMargins(0, 0, 0, 8)
+        left.setSpacing(0)
+        head, _, _ = header("대화", "사람 간 메시지", None)
+        left.addWidget(head)
+        left.addWidget(self.people)
+        self.status.setContentsMargins(16, 4, 16, 4)
+        left.addWidget(self.status)
+
+        self.top, self.title, self.presence = header("대화할 사람을 고르세요", "", None)
+        top_line = self.top.layout()
+        assert isinstance(top_line, QHBoxLayout)
+        top_line.insertLayout(0, self.face)
+        ground = QWidget()
+        ground.setObjectName("ground")
+        ground.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        flow = QVBoxLayout(ground)
+        flow.setContentsMargins(0, 0, 0, 0)
+        flow.setSpacing(0)
+        flow.addWidget(self.more_button, 0, Qt.AlignmentFlag.AlignHCenter)
+        flow.addWidget(self.messages)
+        footer = QFrame()
+        footer.setObjectName("footer")
+        row = QHBoxLayout(footer)
+        row.setContentsMargins(18, 12, 18, 12)
         row.addWidget(self.input)
         row.addWidget(self.send_button)
-        right.addLayout(row)
-        body = QHBoxLayout()
-        body.addWidget(self.people, 2)  # 숫자는 너비 비율 (왼쪽 2 : 오른쪽 5)
-        body.addLayout(right, 5)
-        layout = QVBoxLayout(self)
-        layout.addLayout(body)
-        layout.addWidget(self.status)
+        right = QVBoxLayout()
+        right.setSpacing(0)
+        right.addWidget(self.top)
+        right.addWidget(ground, 1)
+        right.addWidget(footer)
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+        layout.addWidget(panel)
+        layout.addLayout(right, 1)
 
         self.people.itemClicked.connect(self._open_conversation)
         self.more_button.clicked.connect(self._load_older)
@@ -98,6 +143,7 @@ class ChatWindow(QWidget):
     # ── 서버에서 받아 오기 ─────────────────────────
     def _on_people(self, people: list[UserSummary]) -> None:
         self._people = [p for p in people if p.username != self._me]
+        self.people_loaded.emit(people)
         self.refresh_conversations()
 
     def refresh_conversations(self) -> None:
@@ -111,7 +157,7 @@ class ChatWindow(QWidget):
 
     def _open_conversation(self, item: QListWidgetItem) -> None:
         self._peer = item.data(PEER)
-        self.title.setText(f"<b>{self._name(self._peer)}</b>님과의 대화")
+        self._render_header()
         self._shown = []
         self._render_messages()
         self._load_latest()
@@ -140,6 +186,8 @@ class ChatWindow(QWidget):
     def _on_older(self, found: list[MessageOut]) -> None:
         if not found:
             self.status.setText("더 이전 대화가 없습니다")
+            self.more_button.hide()
+            return
         self._shown = found + self._shown
         self._render_messages()
 
@@ -211,27 +259,64 @@ class ChatWindow(QWidget):
 
     def _render_people(self) -> None:
         self.people.clear()
+        total = 0
         for person in self._people:
-            dot = "●" if person.username in self._online else "○"
-            text = f"{dot} {person.display_name} ({ROLE_NAMES[person.role]} · {person.dept})"
             conversation = self._conversations.get(person.username)
-            if conversation is not None and conversation.unread:
-                text += f"  [{conversation.unread}]"
-            item = QListWidgetItem(text)
+            unread = conversation.unread if conversation else 0
+            last = conversation.last_message if conversation else None
+            total += unread
+            online = person.username in self._online
+            title = " 팀장" if person.role == "team_lead" else ""
+            name = person.display_name + title
+            words = last.body.replace("\n", " ") if last else ROLE_NAMES[person.role]
+            row = list_row(Avatar(person.display_name, online), name, person.dept, words, unread)
+            item = QListWidgetItem()
+            item.setSizeHint(ROW_SIZE)
             item.setData(PEER, person.username)
+            item.setData(Qt.ItemDataRole.AccessibleTextRole, _spoken(person, online, unread))
             self.people.addItem(item)
+            self.people.setItemWidget(item, row)
             if person.username == self._peer:
                 item.setSelected(True)
+        self.unread_changed.emit(total)
+        self._render_header()
+
+    def _render_header(self) -> None:
+        person = next((p for p in self._people if p.username == self._peer), None)
+        if person is None:
+            return
+        online = person.username in self._online
+        clear(self.face)
+        self.face.addWidget(Avatar(person.display_name, online))
+        self.title.setText(person.display_name)
+        self.presence.setText(f"{person.dept} · {'접속 중' if online else '접속 안 함'}")
 
     def _render_messages(self) -> None:
-        self.messages.clear()
+        self.messages.reset()
         conversation = self._conversations.get(self._peer or "")
         peer_read = self._peer_read_up_to.get(conversation.id, 0) if conversation else 0
+        self.more_button.setVisible(len(self._shown) >= PAGE)
+        day = None
         for message in self._shown:
-            who = "나" if message.sender == self._me else self._name(message.sender)
-            time = message.sent_at.astimezone().strftime("%H:%M")
-            text = f"[{time}] {who}: {message.body}"
-            if message.sender == self._me and message.id <= peer_read:
-                text += "  · 읽음"
-            self.messages.addItem(text)
-        self.messages.scrollToBottom()
+            at = message.sent_at.astimezone()
+            if at.date() != day:
+                day = at.date()
+                text = f"{day.year}년 {day.month}월 {day.day}일 ({'월화수목금토일'[day.weekday()]})"
+                self.messages.add(label(text, "faint"), side="center", keep=False)
+            mine = message.sender == self._me
+            time = f"{'오전' if at.hour < 12 else '오후'} {(at.hour - 1) % 12 + 1}:{at.minute:02d}"
+            bubble = Bubble(
+                message.body, mine, "" if mine else f"{self._name(message.sender)} · {time}"
+            )
+            self.messages.add(bubble, side="right" if mine else "left")
+            if mine:
+                read = "읽음 · " if message.id <= peer_read else ""
+                bubble.note = f"{read}{time}"
+                self.messages.add(label(bubble.note, "faint"), side="right", keep=False)
+
+
+def _spoken(person: UserSummary, online: bool, unread: int) -> str:
+    """화면 낭독기가 읽을 글. 접속 점과 빨간 숫자는 눈으로만 보이기 때문이다."""
+    text = f"{person.display_name}, {ROLE_NAMES[person.role]}, {person.dept}, "
+    text += "접속 중" if online else "접속 안 함"
+    return f"{text}, 안 읽은 메시지 {unread}개" if unread else text

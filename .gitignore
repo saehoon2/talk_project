@@ -13,3 +13,4 @@ deploy/.env.prod
 deploy/keys/
 build/
 dist/
+samples/

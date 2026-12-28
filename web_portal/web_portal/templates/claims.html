@@ -1,0 +1,23 @@
+{% extends "base.html" %}{% import "_parts.html" as p %}
+{% block title %}내 청구{% endblock %}
+{% block body %}
+<h2>내 청구</h2>
+{% if message %}<p class="notice">{{ message }}</p>{% endif %}
+<div id="turns">
+{% for c in claims %}
+  <div class="card" style="width:100%"><h3>{{ c.claim_no }}<span>{{ c.title }} · {{ "{:,}".format(c.amount) }}원</span> {{ p.status(c) }}</h3>
+    <div><dl>
+      {% if c.merchant %}<dt>영수증</dt><dd>{{ c.receipt_date }} · {{ c.merchant }}</dd>{% endif %}
+      {% if c.limit_text %}<dt>규정</dt><dd>{{ c.limit_text }}</dd>{% endif %}
+      {% if c.reason %}<dt>신청 사유</dt><dd>{{ c.reason }}</dd>{% endif %}
+      {% if c.fix_request %}<dt>보완 요청</dt><dd>{{ c.fix_request }}</dd>{% endif %}</dl>
+      {{ p.steps(c) }}
+      {% if c.status == "needs_fix" %}
+      <form class="actions" method="post" action="/claims/{{ c.claim_no }}/answer">
+        <input type="hidden" name="version" value="{{ c.version }}">
+        <input name="comment" minlength="2" required placeholder="요청받은 내용을 적어 주세요" aria-label="보완 내용" style="flex:1">
+        <button class="primary">보완해서 다시 제출</button></form>
+      {% endif %}</div></div>
+{% else %}<p class="sub">아직 올린 청구가 없어요. <a href="/chat">영수증을 올려 청구하기</a></p>{% endfor %}
+</div>
+{% endblock %}

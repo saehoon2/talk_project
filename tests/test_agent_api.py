@@ -58,6 +58,7 @@ def test_확인_대기와_확인_버튼(
         "decision": "executed",
         "reason": "",
         "output": {"to": "lee", "message_id": 1},
+        "message": "실행했어요.",
     }
     assert agent_http.post(url, headers=kim).status_code == 404  # 이미 처리함
     assert [r.decision for r in audit.records] == ["need_confirm", "executed"]

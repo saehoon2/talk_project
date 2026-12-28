@@ -1,0 +1,10 @@
+{% macro tone(name) %}{{ {"ok": "ok", "warn": "warnb", "bad": "bad", "info": "info"}.get(name, "") }}{% endmacro %}
+{% macro status(c) %}<span class="badge {{ {"approved": "ok", "rejected": "bad", "needs_fix": "bad"}.get(c.status, "warnb") }}">{{ c.status_name }}</span>{% endmacro %}
+{% macro advice(c) %}{% if c.advice %}<span class="badge {{ {"승인": "ok", "반려": "bad"}.get(c.advice, "warnb") }}">AI 권고: {{ c.advice }}</span>{% endif %}{% endmacro %}
+{% macro cites(names) %}{% if names %}<div>{% for name in names %}<a class="chip" href="/policies/{{ name.split(' ')[0] }}.pdf" target="_blank" rel="noopener">{{ name }}</a>{% endfor %}</div>{% endif %}{% endmacro %}
+{% macro rows(items) %}<dl>{% for r in items %}<dt>{{ r.label }}</dt><dd>{{ r.value }}{% if r.badge %} <span class="badge {{ tone(r.tone) }}">{{ r.badge }}</span>{% endif %}</dd>{% endfor %}</dl>{% endmacro %}
+{% macro steps(c) %}<div class="steps">{% for s in c.steps %}{% if not loop.first %}<span class="sub">›</span>{% endif %}
+  {% set now = loop.index0 == c.step and c.status not in ("approved", "rejected") %}
+  <span class="badge {{ 'warnb' if now else 'ok' if loop.index0 < c.step or c.status == 'approved' }}">{{ s }}{{ " (현재)" if now }}</span>{% endfor %}</div>{% endmacro %}
+{% macro claim_table(claims) %}<div class="scroll"><table><tr><th>번호</th><th>내용</th><th class="num">금액</th><th>상태</th></tr>
+  {% for c in claims %}<tr><td>{{ c.claim_no }}</td><td>{{ c.title }}</td><td class="num">{{ "{:,}".format(c.amount) }}원</td><td>{{ status(c) }}</td></tr>{% endfor %}</table></div>{% endmacro %}

@@ -32,7 +32,7 @@ def submit(service: ApprovalService, receipt_id: str, amount: int, exception: bo
 def test_제출하면_팀장에게_알림이_간다(service: ApprovalService, notifier: MemoryNotifier) -> None:
     claim_no = submit(service, "r-1124", 180_000)
     assert claim_no == "EX-0001"
-    assert notifier.sent == [("lee", "kim님이 경비 청구 EX-0001(180,000원)을 올렸어요.")]
+    assert notifier.sent == [("lee", "김민준님이 경비 청구 EX-0001(180,000원)을 올렸어요.")]
 
 
 def test_같은_영수증은_한_번만_청구된다(service: ApprovalService) -> None:
