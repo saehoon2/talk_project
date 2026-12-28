@@ -1,6 +1,7 @@
 """하이브리드 검색: 키워드 점수(글자 3개 조각) + 의미 점수(임베딩 벡터) → 근거 조항 찾기.
 
-질문과 조항 모두 짧아서, 두 점수를 반반 더한 값이 기준(MIN_SCORE)보다 낮으면 '근거 없음'으로 본다.
+두 점수를 섞은 값이 기준보다 낮으면 '근거 없음'으로 본다. 임베딩마다 점수의 크기가 달라서
+섞는 비율과 기준은 임베딩이 정한다 (정답 세트로 정한 값).
 """
 
 import math
@@ -11,7 +12,7 @@ from typing import Protocol
 
 from agent_server.slices.policy_qa.clauses import Clause
 
-MIN_SCORE = 0.3  # 이보다 낮으면 근거로 쓰지 않는다 (정답 세트로 정한 값)
+TOP = 8  # 한 번에 넘기는 조항 수
 
 
 def trigrams(text: str) -> set[str]:
@@ -31,6 +32,8 @@ def keyword_score(query: str, text: str) -> float:
 
 class Embedder(Protocol):
     name: str  # 어떤 임베딩인지 (저장한 벡터와 같은 것끼리만 비교해야 한다)
+    keyword_weight: float  # 1 = 키워드만, 0 = 의미만
+    min_score: float  # 이보다 낮으면 근거로 쓰지 않는다
 
     def embed(self, texts: list[str]) -> list[list[float]]: ...
 
@@ -42,6 +45,8 @@ class HashEmbedder:
     """
 
     name = "hash-256"
+    keyword_weight = 0.5
+    min_score = 0.3
 
     def embed(self, texts: list[str]) -> list[list[float]]:
         return [self._one(t) for t in texts]
@@ -74,12 +79,11 @@ class Hit:
 
 
 class PolicyIndex(Protocol):
-    def search(self, query: str, limit: int = 3) -> list[Hit]: ...
+    def search(self, query: str, limit: int = TOP) -> list[Hit]: ...
 
 
-def combine(clause: Clause, query: str, semantic: float, keyword_weight: float = 0.5) -> Hit:
-    """두 점수를 섞는다. keyword_weight 1 = 키워드만, 0 = 의미만 (비교 실험에서 바꿔 본다)."""
-    keyword = keyword_score(query, f"{clause.title} {clause.text}")
+def combine(clause: Clause, query: str, semantic: float, keyword_weight: float) -> Hit:
+    keyword = keyword_score(query, clause.search_text)
     score = keyword_weight * keyword + (1 - keyword_weight) * semantic
     return Hit(clause, round(score, 3), keyword, semantic)
 
@@ -88,18 +92,19 @@ class MemoryPolicyIndex:
     """조항 벡터를 메모리에 들고 있는 색인. 테스트·연습용."""
 
     def __init__(
-        self, clauses: list[Clause], embedder: Embedder, keyword_weight: float = 0.5
+        self, clauses: list[Clause], embedder: Embedder, keyword_weight: float | None = None
     ) -> None:
         self._clauses = clauses
         self._embedder = embedder
-        self._keyword_weight = keyword_weight
-        self._vectors = embedder.embed([f"{c.title} {c.text}" for c in clauses])
+        # 비교 실험에서만 비율을 직접 정한다
+        self._keyword_weight = embedder.keyword_weight if keyword_weight is None else keyword_weight
+        self._vectors = embedder.embed([c.search_text for c in clauses])
 
-    def search(self, query: str, limit: int = 3) -> list[Hit]:
+    def search(self, query: str, limit: int = TOP) -> list[Hit]:
         [q] = self._embedder.embed([query])
         hits = [
             combine(c, query, cosine(q, v), self._keyword_weight)
             for c, v in zip(self._clauses, self._vectors, strict=True)
         ]
         hits.sort(key=lambda h: h.score, reverse=True)
-        return [h for h in hits[:limit] if h.score >= MIN_SCORE]
+        return [h for h in hits[:limit] if h.score >= self._embedder.min_score]

@@ -51,7 +51,7 @@ def test_OpenAI_임베딩은_보낸_순서대로_받는다() -> None:
 
     embedder = OpenAIEmbedder(httpx.Client(transport=httpx.MockTransport(fake)), "sk-test")
     assert embedder.embed(["가", "나"]) == [[0.6, 0.8], [0.0, 1.0]]  # 길이 1로 맞춤
-    assert embedder.name == "openai:text-embedding-3-small"
+    assert embedder.name == "openai:text-embedding-3-large"
 
 
 def test_OpenAI_오류는_EmbeddingError() -> None:

@@ -82,7 +82,8 @@ def test_역할이_없으면_사람이_눌러도_거절(harness: Harness) -> Non
 
 def test_입력_형식이_틀리면_실행하지_않는다(harness: Harness) -> None:
     result = harness.call(ctx(), "read_memo", {"text": ""})
-    assert (result.decision, result.reason) == (Decision.DENIED, "입력 형식 오류 1건")
+    assert result.decision is Decision.DENIED
+    assert result.reason.startswith("입력 형식 오류 — text: ")  # 어느 칸이 틀렸는지 알려 준다
 
 
 def test_도구가_실패해도_서버는_멈추지_않고_기록한다(

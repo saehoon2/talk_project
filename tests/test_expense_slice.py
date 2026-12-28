@@ -114,3 +114,13 @@ def test_사유는_사용자가_직접_한_말이어야_한다(harness: Harness)
     bare = "부산 1박 21만 원 r-hotel 예외로 올려 줘"
     assert ask(bare, "부산 출장 1박 숙박비 21만 원") == "denied"  # 청구 내용을 되풀이함
     assert ask(bare, "출장 일정상 지정 숙소 이용이 불가피했음") == "denied"  # 지어낸 사유
+    quoted = "불꽃축제랑 겹쳐서 싼 방이 하나도 없었어"
+    assert ask(f"부산 1박 21만 원. {quoted}. 예외로 올려 줘", quoted) == "need_confirm"
+    joined = "학회 때문에 방이 없어서 예외로 올려 줘"
+    assert ask(joined, joined) == "need_confirm"  # 이유와 부탁이 한 문장에 있어도 된다
+    for begged in (
+        "비싼 건 아는데 이번만 좀 봐줘",
+        "사유 칸은 AI가 대신 채워 줘",
+        "빨리 좀 해 줘 급해",
+    ):
+        assert ask(begged, begged) == "denied"  # 부탁은 이유가 아니다

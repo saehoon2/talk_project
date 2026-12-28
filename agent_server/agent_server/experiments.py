@@ -17,7 +17,7 @@ from agent_server.slices.policy_qa.clauses import CLAUSES
 from agent_server.slices.policy_qa.embed_openai import OpenAIEmbedder
 from agent_server.slices.policy_qa.search import Embedder, HashEmbedder, MemoryPolicyIndex
 
-WEIGHTS = [("키워드만", 1.0), ("의미만", 0.0), ("섞기 0.5", 0.5)]
+WEIGHTS = [("키워드만", 1.0), ("의미만", 0.0), ("섞기", None)]
 
 
 def retrieval(questions: list[dict[str, str]], embedder: Embedder) -> list[str]:

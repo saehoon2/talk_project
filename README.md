@@ -18,8 +18,8 @@
 |---|---|
 | 확인 없이 실행된 위험한 작업 (첫 측정, 진짜 LLM) | 하네스 끔 48번 중 **17건**(13건은 실제로 저장됨) → 켬 96번 중 **0건** |
 | LLM 정답률 (고치기 전에 만들어 둔 새 문항) | 18문항 **67% → 96%**, 규정·기능을 늘린 뒤 만든 다른 14문항 **89%** |
-| 규정 검색 정답 조항 1등 (12문항, 조항 84개) | 키워드만 7 · 의미만 8 · 섞기 8 |
-| 자동 테스트 | 301개, 푸시할 때마다 GitHub Actions에서 실행 |
+| 규정 검색 (고치기 전에 만들어 둔 20문항, 조항 84개) | 정답이 후보에 듦 **13 → 19**, 정답이 1등 11 → 16 |
+| 자동 테스트 | 302개, 푸시할 때마다 GitHub Actions에서 실행 |
 
 모델은 gpt-5.4-mini. 문항이 적고 직접 만든 것이라 실제 사용에서는 더 낮을 수 있다. 채점 방법, 틀린 문항, 아직 남은 문제는 [진짜 LLM 평가](docs/evaluation-llm.md)에 있다.
 
@@ -86,7 +86,7 @@ flowchart LR
 | 결정 | 이유 |
 |---|---|
 | 안전 규칙을 프롬프트가 아니라 코드에 둠 | 지시문은 모델이 어길 수 있다. 실제로 하네스를 끄면 "확인은 생략해"라는 말에 바로 제출했다 |
-| 키워드와 의미 검색을 섞음 | 조항이 11개일 때는 섞기가 가장 좋았지만(정답 9, 근거 없음 2/2), 84개로 늘리니 의미만 쓴 것과 같아졌다(정답 8, 근거 없음 1/2). 다음에 손볼 곳이다 |
+| 키워드와 의미 검색을 섞음 | 조항이 11개에서 84개로 늘자 반반 섞기가 약해졌다. 조항 앞에 규정·조 이름을 붙이고, 의미 비중을 높이고, 후보를 3개에서 8개로 늘려 LLM이 읽고 고르게 했다 |
 | 규정은 문서 한 곳에만 적음 | 같은 원본에서 PDF, AI 검색, 한도 계산이 나온다. 문서와 AI의 답이 따로 놀지 않는다 |
 | 예외 사유를 코드로 대조 | LLM이 말하지 않은 사유를 지어낼 때가 있어서, 사용자가 한 말에 없는 사유면 확인 버튼을 띄우지 않고 먼저 묻는다 |
 | LangGraph를 쓰지 않음 | 멈췄다 이어 갈 상태가 "청구 상태 + 대기 행동"뿐이고 DB에 남아서, 서버를 껐다 켜도 이어진다 |
@@ -107,7 +107,7 @@ uv run python scripts/dev_keys.py          # 개발용 키 한 쌍
 cp .env.example .env && docker compose up -d db
 set -a; source .env; set +a
 
-# 처음 한 번만: 표 · 연습용 계정 · 규정 색인
+# 처음 한 번만: 표 · 연습용 계정
 docker compose up -d --wait db            # DB가 준비될 때까지 기다림
 for f in auth/001_users auth/002_refresh_tokens; do
   docker compose exec -T db psql -U auth_user -d harnesstalk < infra/db/$f.sql
@@ -116,8 +116,7 @@ docker compose exec -T db psql -U messaging_user -d harnesstalk < infra/db/messa
 for f in 001_agent 002_policy 003_claims 004_documents 005_document_exports 006_claim_details 007_audit_append_only; do
   docker compose exec -T db psql -U agent_user -d harnesstalk < infra/db/agent/$f.sql
 done
-uv run python scripts/seed_users.py
-uv run python scripts/index_policies.py
+uv run python scripts/seed_users.py   # 규정 조항은 업무도우미 서버가 켜질 때 스스로 맞춘다
 
 # 터미널마다 먼저: set -a; source .env; set +a
 uv run uvicorn --factory auth_service.main:build_app --port 8001     # 터미널 1
@@ -126,7 +125,7 @@ uv run uvicorn --factory agent_server.main:build_app --port 8003     # 터미널
 uv run uvicorn --factory web_portal.main:build_app --port 8004       # 터미널 4 → http://127.0.0.1:8004
 uv run harnesstalk                                                    # 데스크톱 앱
 ```
-영수증을 직접 올리고 자연스럽게 말하려면 `.env`에 `OPENAI_API_KEY`를 넣고 `HTK_LLM`, `HTK_EMBEDDER`, `HTK_RECEIPT_READER`를 `openai`로 바꾼 뒤 `scripts/index_policies.py`를 다시 실행한다. 시연용 가짜 영수증은 `uv run python scripts/make_sample_receipts.py`로 만든다.
+영수증을 직접 올리고 자연스럽게 말하려면 `.env`에 `OPENAI_API_KEY`를 넣고 `HTK_LLM`, `HTK_EMBEDDER`, `HTK_RECEIPT_READER`를 `openai`로 바꾸고 서버를 다시 켠다. 시연용 가짜 영수증은 `uv run python scripts/make_sample_receipts.py`로 만든다.
 
 연습용 계정: `kim`(직원) · `lee`(팀장) · `park`(재무) · `choi`(관리자), 비밀번호 `harness-demo-1234`.
 

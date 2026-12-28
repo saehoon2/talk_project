@@ -1,6 +1,7 @@
 """PostgreSQL 시험 (HTK_TEST_AGENT_DSN이 없으면 건너뛴다): pgvector 색인, 청구·결재 이력."""
 
 import os
+from dataclasses import replace
 
 import psycopg
 import pytest
@@ -36,6 +37,15 @@ def test_pgvector_검색은_메모리_색인과_같은_답() -> None:
     pg = [(h.clause.cite, round(h.score, 2)) for h in index.search(question)]
     memory = MemoryPolicyIndex(CLAUSES, HashEmbedder()).search(question)
     assert pg == [(h.clause.cite, round(h.score, 2)) for h in memory]
+
+
+def test_규정이나_임베딩이_바뀐_때만_다시_넣는다() -> None:
+    assert DSN is not None
+    index = PostgresPolicyIndex(DSN, HashEmbedder())
+    assert index.sync(CLAUSES) == len(CLAUSES)
+    assert index.sync(CLAUSES) == 0
+    changed = [replace(CLAUSES[0], text="바뀐 조항"), *CLAUSES[1:]]
+    assert index.sync(changed) == len(CLAUSES)
 
 
 def test_DB_청구_번호와_같은_영수증_막기() -> None:

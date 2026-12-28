@@ -80,7 +80,9 @@ class ClaimInput(LimitInput):
 
 class ExceptionInput(ClaimInput):
     reason: str = Field(
-        min_length=5, max_length=300, description="사용자가 직접 말한 사유. 지어내지 않는다"
+        min_length=5,
+        max_length=300,
+        description="사용자가 말한 이유를 그 말 그대로 옮긴다. 다듬거나 보태지 않는다",
     )
 
 
@@ -99,6 +101,7 @@ def check_policy(args: LimitInput, _ctx: CallContext) -> dict[str, Any]:
         "basis": result.basis,
         "cite": result.cite,
         "exception_cite": result.exception_cite,
+        "exception_allowed": bool(result.exception_cite),
     }
 
 
@@ -167,7 +170,10 @@ def register(
     def exception_problems(args: ExceptionInput, ctx: CallContext) -> list[str]:
         found = problems(args, ctx)
         if ctx.actor == "ai" and ctx.said and not said_by_user(args.reason, ctx.said):
-            found.append("사용자가 예외 사유를 말하지 않음 — 지어내지 말고 사유를 먼저 물어보기")
+            found.append(
+                "한도를 넘긴 이유가 확인되지 않음 — 이유를 말하지 않았으면 왜 넘었는지 물어보고, "
+                "이미 말했으면 그 문장을 그대로 옮겨 다시 부르기"
+            )
         limit = check_policy(args, ctx)
         if limit["within"]:
             found.append("한도 안의 금액 — 일반 제출(submit_claim)로")

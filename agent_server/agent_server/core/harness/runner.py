@@ -48,7 +48,9 @@ class Harness:
         try:
             parsed = spec.input_model.model_validate(args)
         except ValidationError as exc:
-            reason = f"입력 형식 오류 {exc.error_count()}건"
+            # 어느 칸이 왜 틀렸는지 알려 준다. 받은 값은 적지 않는다(개인정보일 수 있다)
+            wrong = [f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in exc.errors()]
+            reason = f"입력 형식 오류 — {', '.join(wrong)}"
             return self._finish(ctx, tool, level, args, Decision.DENIED, reason)
 
         # 2) 등급 확인: 역할 → 등급 순서로 코드가 판정한다 (LLM은 여기에 끼어들 수 없다)

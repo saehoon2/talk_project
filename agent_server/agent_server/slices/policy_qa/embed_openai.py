@@ -12,7 +12,10 @@ class EmbeddingError(Exception):
 
 
 class OpenAIEmbedder:
-    def __init__(self, http: httpx.Client, api_key: str, model: str = "text-embedding-3-small"):
+    keyword_weight = 0.2
+    min_score = 0.2  # 후보를 넉넉히 넘기고, 관계있는 조항인지는 LLM이 읽고 가린다
+
+    def __init__(self, http: httpx.Client, api_key: str, model: str = "text-embedding-3-large"):
         self._http = http
         self._api_key = api_key
         self.name = f"openai:{model}"

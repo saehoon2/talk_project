@@ -4,7 +4,7 @@
 """
 
 from agent_server.slices.policy_qa.clauses import CLAUSES
-from agent_server.slices.policy_qa.search import MIN_SCORE, HashEmbedder, MemoryPolicyIndex
+from agent_server.slices.policy_qa.search import HashEmbedder, MemoryPolicyIndex
 
 QUESTIONS = ["출장 숙박비 한도가 얼마야?", "심야 택시비 규정 알려 줘", "주차장 이용 규정 알려 줘"]
 
@@ -15,4 +15,4 @@ for question in QUESTIONS:
     for h in hits:
         print(f"  {h.score:.3f} = 키워드 {h.keyword:.3f} · 의미 {h.semantic:.3f}  {h.clause.cite}")
     if not hits:
-        print(f"  (기준 {MIN_SCORE} 이상인 조항 없음 → 근거 없음)")
+        print(f"  (기준 {HashEmbedder.min_score} 이상인 조항 없음 → 근거 없음)")

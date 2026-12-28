@@ -3,10 +3,12 @@
 실행: uv run uvicorn --factory agent_server.main:build_app --port 8003
 """
 
+import logging
 import os
 from pathlib import Path
 
 import httpx
+import psycopg
 import redis
 from fastapi import FastAPI
 
@@ -48,7 +50,7 @@ from agent_server.slices.expense.receipt import ReceiptReader, SampleReceiptRead
 from agent_server.slices.expense.uploads import ReceiptBox
 from agent_server.slices.policy_qa import tools as policy_qa
 from agent_server.slices.policy_qa.clauses import CLAUSES
-from agent_server.slices.policy_qa.embed_openai import OpenAIEmbedder
+from agent_server.slices.policy_qa.embed_openai import EmbeddingError, OpenAIEmbedder
 from agent_server.slices.policy_qa.pg_index import PostgresPolicyIndex
 from agent_server.slices.policy_qa.search import (
     Embedder,
@@ -57,6 +59,8 @@ from agent_server.slices.policy_qa.search import (
     PolicyIndex,
 )
 from agent_server.work_api import create_work_router
+
+log = logging.getLogger("uvicorn.error")  # 서버를 켠 터미널에 보이게
 
 
 def build_app() -> FastAPI:
@@ -73,7 +77,7 @@ def build_app() -> FastAPI:
         audit = PostgresAuditLog(dsn)
         pending = PostgresPendingStore(dsn)
         claims = PostgresClaimStore(dsn)
-        index = PostgresPolicyIndex(dsn, embedder)  # 조항은 scripts/index_policies.py로 넣는다
+        index = synced_index(dsn, embedder)
         documents_store = PostgresDocumentStore(dsn)
     else:
         audit = MemoryAuditLog()
@@ -167,6 +171,17 @@ def build_embedder() -> Embedder:
     if os.environ.get("HTK_EMBEDDER", "hash") == "openai":
         return OpenAIEmbedder(httpx.Client(timeout=30.0), os.environ["OPENAI_API_KEY"])
     return HashEmbedder()
+
+
+def synced_index(dsn: str, embedder: Embedder) -> PostgresPolicyIndex:
+    """켜질 때 DB의 조항을 규정 원본과 맞춘다. 실패해도 결재는 써야 하니 켜기는 계속한다."""
+    index = PostgresPolicyIndex(dsn, embedder)
+    try:
+        if count := index.sync(CLAUSES):
+            log.warning("규정이 바뀌어 조항 %d개를 다시 넣었습니다", count)
+    except (EmbeddingError, psycopg.Error) as exc:
+        log.warning("규정 조항을 맞추지 못했습니다 (%s). 규정 검색이 안 될 수 있습니다", exc)
+    return index
 
 
 def build_receipts() -> ReceiptBox:
