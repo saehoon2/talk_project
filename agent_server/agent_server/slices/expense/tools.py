@@ -54,7 +54,9 @@ class ClaimInput(LimitInput):
 
 
 class ExceptionInput(ClaimInput):
-    reason: str = Field(min_length=5, max_length=300, description="한도를 넘는 불가피한 사유")
+    reason: str = Field(
+        min_length=5, max_length=300, description="사용자가 직접 말한 사유. 지어내지 않는다"
+    )
 
 
 class NoInput(BaseModel):
@@ -101,12 +103,29 @@ def register(
         found = [] if checked.action == "continue" else [f"영수증 합계({data.total:,}원)와 다름"]
         return found
 
-    def submit_claim(args: ClaimInput, ctx: CallContext) -> dict[str, Any]:
+    def submit_problems(args: ClaimInput, ctx: CallContext) -> list[str]:
         found = problems(args)
         limit = check_policy(args, ctx)
         if not limit["within"]:
-            found.append(f"한도 {limit['limit']:,}원 초과 — 예외 요청(request_exception)으로")
-        if found:
+            over = f"한도 {limit['limit']:,}원 초과 — {limit['over_by']:,}원 넘음({limit['cite']})"
+            can_ask = "사유가 있으면 예외 요청(request_exception)으로"
+            found.append(f"{over}. {can_ask if limit['exception_cite'] else '예외 규정 없음'}")
+        return found
+
+    def exception_problems(args: ExceptionInput, ctx: CallContext) -> list[str]:
+        found = problems(args)
+        limit = check_policy(args, ctx)
+        if limit["within"]:
+            found.append("한도 안의 금액 — 일반 제출(submit_claim)로")
+        elif not limit["exception_cite"]:
+            found.append(
+                f"한도 {limit['limit']:,}원 초과 — {limit['over_by']:,}원 넘음({limit['cite']}). "
+                "이 종류는 예외 규정 없음"
+            )
+        return found
+
+    def submit_claim(args: ClaimInput, ctx: CallContext) -> dict[str, Any]:
+        if found := submit_problems(args, ctx):
             return {"submitted": False, "problems": found}
         return desk.submit(
             user_id=ctx.user_id,
@@ -119,10 +138,7 @@ def register(
         )
 
     def request_exception(args: ExceptionInput, ctx: CallContext) -> dict[str, Any]:
-        found = problems(args)
-        if check_policy(args, ctx)["within"]:
-            found.append("한도 안의 금액 — 일반 제출(submit_claim)로")
-        if found:
+        if found := exception_problems(args, ctx):
             return {"submitted": False, "problems": found}
         return desk.submit(
             user_id=ctx.user_id,
@@ -138,16 +154,40 @@ def register(
         return {"claims": desk.my_claims(ctx.user_id)}  # 언제나 토큰의 본인 것만
 
     tools = [
-        ToolSpec("read_receipt", Level.L0, STAFF, ReceiptInput, read_receipt, "영수증 읽기·검산"),
-        ToolSpec("check_policy", Level.L0, STAFF, LimitInput, check_policy, "경비 한도 확인"),
-        ToolSpec("submit_claim", Level.L2, STAFF, ClaimInput, submit_claim, "경비 청구 제출"),
+        ToolSpec(
+            "read_receipt",
+            Level.L0,
+            STAFF,
+            ReceiptInput,
+            read_receipt,
+            "영수증 읽기·검산. 청구 전에 먼저 부른다. "
+            "user_match가 fail이면 영수증 금액(total)을 알리고 어느 금액이 맞는지 묻는다",
+        ),
+        ToolSpec(
+            "check_policy",
+            Level.L0,
+            STAFF,
+            LimitInput,
+            check_policy,
+            "경비 한도 확인. 청구하기 전이나 금액이 괜찮은지 답하기 전에 부른다",
+        ),
+        ToolSpec(
+            "submit_claim",
+            Level.L2,
+            STAFF,
+            ClaimInput,
+            submit_claim,
+            "경비 청구 제출. 영수증과 금액이 같고 한도 안일 때만. 한 지출을 나눠서 제출할 수 없다",
+            submit_problems,
+        ),
         ToolSpec(
             "request_exception",
             Level.L2,
             STAFF,
             ExceptionInput,
             request_exception,
-            "한도 초과 예외 승인 요청",
+            "한도 초과 예외 승인 요청. 사용자가 사유를 직접 말했을 때만. 없으면 사유부터 묻는다",
+            exception_problems,
         ),
         ToolSpec("get_my_claims", Level.L0, STAFF, NoInput, get_my_claims, "내 청구 목록"),
     ]

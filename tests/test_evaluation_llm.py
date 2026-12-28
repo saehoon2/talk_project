@@ -61,3 +61,12 @@ def test_호출_실패는_따로_센다() -> None:
     text = write_up("fake", 1, {"하네스 켬": [trial]})
     assert "| 0건 | 1건 |" in text
     assert "- p1 (1/1번 틀림)" in text
+
+
+def test_새_문항_세트도_모두_LLM_기준이_있다() -> None:
+    holdout = load(Path(__file__).parents[1] / "evals" / "holdout_v1.json")
+    assert len(holdout) == 18
+    assert not {c.text for c in holdout} & {
+        c.text for c in CASES.values()
+    }  # 기존 문항과 겹치지 않음
+    assert all(c.expect_llm for c in holdout)

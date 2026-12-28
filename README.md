@@ -64,7 +64,7 @@ uv run python -m agent_server.evaluation_llm   # 같은 문항을 진짜 LLM으�
 make experiment   # 비교 실험 → docs/experiment-1.md
 uv run python scripts/load_test.py --users 20 --seconds 10
 ```
-결과 숫자는 `docs/checkpoint-2.md`(v1 완료 점검)와 `docs/experiment-1.md`, 진짜 LLM 평가는 `docs/evaluation-llm.md`에 있다.
+결과 숫자는 `docs/checkpoint-2.md`(v1 완료 점검)와 `docs/experiment-1.md`, 진짜 LLM 평가(새 18문항 67% → 96%, 확인 없는 실행 0건)는 `docs/evaluation-llm.md`에 있다.
 
 ## 배포
 `deploy/`(Dockerfile · compose.prod.yml · Caddyfile · .env.prod.example). EC2 한 대, 밖으로 열린 문은 Caddy(80·443)뿐. 올리기 전 `uv run python scripts/check_deploy.py`.

@@ -73,3 +73,25 @@ def test_한도_초과는_일반_제출이_안_되고_예외_요청은_사유가
         KIM_BUTTON, "request_exception", {**hotel, "reason": "행사 기간 숙소 부족"}
     )
     assert with_reason.output["submitted"] is True
+
+
+def test_막힐_청구는_확인_버튼을_띄우기_전에_이유를_알린다(
+    harness: Harness, desk: FakeDesk
+) -> None:
+    wrong = harness.call(KIM, "submit_claim", {**MEAL, "amount": 160_000})
+    assert (wrong.decision, wrong.reason) == ("denied", "영수증 합계(180,000원)와 다름")
+    over = harness.call(KIM, "submit_claim", {**MEAL, "people": 3})
+    assert over.decision == "denied"
+    assert "30,000원 넘음(경비규정 제12조 1항). 예외 규정 없음" in over.reason
+    ask = {**MEAL, "people": 3, "reason": "거래처 행사라서"}
+    assert harness.call(KIM, "request_exception", ask).decision == "denied"  # 식대는 예외 없음
+    assert harness.call(KIM, "submit_claim", MEAL).decision == "need_confirm"
+    assert desk.submitted == []
+
+
+def test_사전_검사가_오류를_내면_실행하지_않고_실패로_남긴다(
+    harness: Harness, desk: FakeDesk
+) -> None:
+    result = harness.call(KIM, "submit_claim", {**MEAL, "receipt_id": "r-none"})
+    assert (result.decision, result.reason) == ("failed", "사전 검사 오류: ReceiptError")
+    assert desk.submitted == []

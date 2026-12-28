@@ -10,6 +10,7 @@ from shared.claims import Role
 from agent_server.core.harness.context import CallContext
 from agent_server.core.harness.levels import Level
 
+Precheck = Callable[[Any, CallContext], list[str]]  # 확인을 묻기 전에 찾은 문제 (없으면 빈 목록)
 Handler = Callable[[Any, CallContext], dict[str, Any]]  # (검사한 입력, 요청 정보) → 결과
 
 
@@ -21,6 +22,7 @@ class ToolSpec:
     input_model: type[BaseModel]  # 입력 형식 (Pydantic)
     handler: Handler  # 실제로 일을 하는 함수
     description: str = ""  # LLM에게 보여 줄 설명
+    precheck: Precheck | None = None  # 문제가 있으면 확인 버튼을 띄우지 않고 거절한다
 
 
 class ToolRegistry:

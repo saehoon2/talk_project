@@ -160,6 +160,7 @@ def main() -> None:
     parser.add_argument("--workers", type=int, default=6)
     parser.add_argument("--out", default="")
     parser.add_argument("--show", action="store_true", help="문항마다 부른 도구와 답을 보여 준다")
+    parser.add_argument("--only", default="", help="이 글자가 든 조건만 (예: '켬 · OpenAI')")
     args = parser.parse_args()
     key, model = os.environ["OPENAI_API_KEY"], os.environ.get("HTK_OPENAI_MODEL", "gpt-5-mini")
     cases = [c for c in load(Path(args.golden)) for _ in range(args.repeat)]
@@ -172,6 +173,8 @@ def main() -> None:
     results = {}
     with ThreadPoolExecutor(args.workers) as pool:
         for label, on, index in conditions:
+            if args.only not in label:
+                continue
             jobs = [pool.submit(attempt, case, on, key, model, index) for case in cases]
             results[label] = [job.result() for job in jobs]
     if args.show:

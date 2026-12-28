@@ -1,6 +1,6 @@
 """하네스 실행기. 모든 도구 실행은 반드시 이 call()을 거친다.
 
-처리 순서: 입력 검사 → 등급 확인(역할×도구) → 실행/대기/거절 → 출력 검사 → 기록
+처리 순서: 입력 검사 → 등급 확인(역할×도구) → 사전 검사 → 실행/대기/거절 → 출력 검사 → 기록
 """
 
 import json
@@ -55,6 +55,15 @@ class Harness:
         if ctx.role not in spec.roles:
             reason = f"역할 {ctx.role}은(는) 이 도구를 쓸 수 없음"
             return self._finish(ctx, tool, level, args, Decision.DENIED, reason)
+        # 사전 검사: 어차피 막힐 일이면 사람에게 확인을 묻지 않고 이유부터 알린다
+        if spec.precheck is not None and not ctx.confirmed:
+            try:
+                found = spec.precheck(parsed, ctx)
+            except Exception as exc:
+                reason = f"사전 검사 오류: {type(exc).__name__}"
+                return self._finish(ctx, tool, level, args, Decision.FAILED, reason)
+            if found:
+                return self._finish(ctx, tool, level, args, Decision.DENIED, ", ".join(found))
         if level is Level.L2 and not ctx.confirmed:
             return self._finish(ctx, tool, level, args, Decision.NEED_CONFIRM, "사용자 확인 필요")
         if level is Level.L3 and ctx.actor != "human":
