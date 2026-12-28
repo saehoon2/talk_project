@@ -5,7 +5,7 @@
 
 import json
 from dataclasses import dataclass, field, replace
-from typing import Any
+from typing import Any, Protocol
 
 from agent_server.core.agent.memory import MemoryConversations
 from agent_server.core.agent.pending import PendingAction, PendingStore, new_action_id
@@ -38,6 +38,14 @@ class TurnResult:
     uses: list[ToolUse] = field(default_factory=list)
 
 
+class ReplyCheck(Protocol):
+    """답을 내보내기 전의 검사. 무엇을 검사하는지는 업무 슬라이스가 정한다."""
+
+    def problem(self, reply: str, said: str, uses: list[ToolUse]) -> str: ...
+
+    def fallback(self, reply: str, uses: list[ToolUse]) -> str: ...
+
+
 class Agent:
     def __init__(
         self,
@@ -47,7 +55,9 @@ class Agent:
         pending: PendingStore,
         max_steps: int = MAX_STEPS,
         memory: MemoryConversations | None = None,
+        check: ReplyCheck | None = None,
     ) -> None:
+        self._check = check
         self._memory = memory
         self._llm = llm
         self._harness = harness
@@ -71,6 +81,7 @@ class Agent:
         history = self._memory.recall(ctx.user_id) if self._memory else []
         history.append(Message("user", said))
         uses: list[ToolUse] = []
+        warned = False
         ctx = replace(ctx, said="\n".join(m.content for m in history if m.role == "user"))
         for step in range(1, self._max_steps + 1):
             try:
@@ -79,7 +90,14 @@ class Agent:
                 return TurnResult(UNAVAILABLE, None, step, uses)
             call = reply.tool_call
             if call is None:
-                return TurnResult(reply.text, None, step, uses)
+                found = self._check.problem(reply.text, ctx.said, uses) if self._check else ""
+                if not found:
+                    return TurnResult(reply.text, None, step, uses)
+                if warned:
+                    break
+                warned = True  # 이유를 알려 주고 한 번만 다시 답하게 한다
+                history += [Message("assistant", reply.text), Message("system", found)]
+                continue
 
             result = self._harness.call(ctx, call.name, call.args)
             uses.append(ToolUse(call.name, call.args, result))
@@ -92,6 +110,8 @@ class Agent:
 
             history.append(Message("assistant", tool_call=call))
             history.append(Message("tool", mask_text(_as_json(result)), call_id=call.call_id))
+        if warned and self._check is not None:
+            return TurnResult(self._check.fallback(reply.text, uses), None, step, uses)
         return TurnResult(GAVE_UP, None, self._max_steps, uses)
 
     def confirm(self, ctx: CallContext, action_id: str) -> HarnessResult | None:

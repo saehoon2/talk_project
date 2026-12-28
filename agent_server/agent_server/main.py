@@ -51,6 +51,7 @@ from agent_server.slices.expense.uploads import ReceiptBox
 from agent_server.slices.policy_qa import tools as policy_qa
 from agent_server.slices.policy_qa.clauses import CLAUSES
 from agent_server.slices.policy_qa.embed_openai import EmbeddingError, OpenAIEmbedder
+from agent_server.slices.policy_qa.grounding import PolicyGrounding
 from agent_server.slices.policy_qa.pg_index import PostgresPolicyIndex
 from agent_server.slices.policy_qa.search import (
     Embedder,
@@ -108,7 +109,8 @@ def build_app() -> FastAPI:
     daily_calls = int(os.environ.get("HTK_DAILY_LLM_CALLS", "0"))  # 0 = 한도 없음
     if daily_calls:
         llm = BudgetLLM(llm, counter, daily_calls)
-    agent = Agent(llm, harness, describe(registry), pending, memory=MemoryConversations())
+    memory = MemoryConversations()
+    agent = Agent(llm, harness, describe(registry), pending, memory=memory, check=PolicyGrounding())
     limit = int(os.environ.get("HTK_RATE_LIMIT", "20"))  # 한 사람이 1분에 보낼 수 있는 말 수
     limiter = RateLimiter(counter, limit, 60)
     app = create_app(public_key, agent, limiter)

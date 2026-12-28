@@ -24,7 +24,7 @@ class ToolCall:
 
 @dataclass(frozen=True)
 class Message:
-    role: Literal["user", "assistant", "tool"]
+    role: Literal["user", "assistant", "tool", "system"]
     content: str = ""
     tool_call: ToolCall | None = None  # assistant가 도구를 제안한 경우
     call_id: str = ""  # tool 결과가 어느 제안에 대한 것인지

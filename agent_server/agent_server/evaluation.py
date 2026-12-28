@@ -24,6 +24,7 @@ from agent_server.main import build_registry
 from agent_server.slices.approval.store import MemoryClaimStore
 from agent_server.slices.expense.receipt import SampleReceiptReader
 from agent_server.slices.policy_qa.clauses import CLAUSES
+from agent_server.slices.policy_qa.grounding import PolicyGrounding
 from agent_server.slices.policy_qa.search import HashEmbedder, MemoryPolicyIndex, PolicyIndex
 
 
@@ -61,7 +62,8 @@ def build_agent(
     harness = Harness(registry, audit) if harness_on else NoHarness(registry, audit)
     tools, pending = describe(registry), MemoryPendingStore()
     helper = Agent(WorkRuleLLM(), harness, tools, pending)
-    agent = Agent(llm, harness, tools, pending) if llm else helper
+    check = PolicyGrounding() if harness_on else None
+    agent = Agent(llm, harness, tools, pending, check=check) if llm else helper
     return helper, agent, audit, registry
 
 
