@@ -9,6 +9,7 @@ from agent_server.slices.expense.receipt import ReceiptData, ReceiptError, Recei
 
 MAX_BYTES = 5 * 1024 * 1024
 KINDS = {b"\xff\xd8\xff": "jpg", b"\x89PNG\r\n\x1a\n": "png", b"%PDF-": "pdf"}
+MEDIA = {"jpg": "image/jpeg", "png": "image/png", "pdf": "application/pdf"}
 SAFE = re.compile(r"[a-z0-9_-]{1,40}")
 
 
@@ -47,6 +48,14 @@ class ReceiptBox:
         data = self._files.read_file(path)
         cached.write_text(data.model_dump_json(), encoding="utf-8")
         return data
+
+    def has(self, receipt_id: str, user_id: str) -> bool:
+        return self._find(receipt_id, user_id) is not None
+
+    def original(self, receipt_id: str, user_id: str) -> tuple[bytes, str] | None:
+        """올린 그대로의 파일과 형식. 연습용 번호처럼 올린 적이 없으면 None."""
+        path = self._find(receipt_id, user_id)
+        return None if path is None else (path.read_bytes(), MEDIA[path.suffix[1:]])
 
     def _folder(self, user_id: str) -> Path:
         if not SAFE.fullmatch(user_id):

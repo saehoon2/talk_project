@@ -28,6 +28,10 @@ class DecisionInput(BaseModel):
     comment: str = Field(default="", max_length=300)
 
 
+class ClaimNoInput(BaseModel):
+    claim_no: str = Field(pattern=r"^EX-\d{4,}$")
+
+
 class RejectInput(DecisionInput):
     comment: str = Field(min_length=2, max_length=300, description="반려 사유")
 
@@ -81,7 +85,21 @@ def register(registry: ToolRegistry, service: ApprovalService) -> None:
             return {"done": False, "problem": str(exc)}
         return {"done": True, **claim}
 
+    def open_receipt(args: ClaimNoInput, ctx: CallContext) -> dict[str, Any]:
+        return dict(
+            service.receipt_of(args.claim_no, user_id=ctx.user_id, role=ctx.role, dept=ctx.dept)
+        )
+
     tools = [
+        ToolSpec(
+            "open_receipt",
+            Level.L0,
+            STAFF,
+            ClaimNoInput,
+            open_receipt,
+            "영수증 원본 보기 (화면 버튼 전용)",
+            for_llm=False,
+        ),
         ToolSpec(
             "get_team_claims", Level.L0, APPROVERS, NoInput, get_team_claims, "결재함과 검토 의견"
         ),

@@ -27,6 +27,8 @@ class ToolSpec:
     handler: Handler  # 실제로 일을 하는 함수
     description: str = ""  # LLM에게 보여 줄 설명
     precheck: Precheck | None = None  # 문제가 있으면 확인 버튼을 띄우지 않고 거절한다
+    preview: Handler | None = None  # 확인 화면에 함께 보여 줄 값 (실행은 하지 않는다)
+    for_llm: bool = True  # False면 화면 버튼으로만 쓰는 도구. LLM에게 알려 주지 않는다
 
 
 class ToolRegistry:

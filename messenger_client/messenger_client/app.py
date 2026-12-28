@@ -29,17 +29,21 @@ def main() -> int:
     message_url = os.environ.get("HTK_MESSAGE_URL", "http://127.0.0.1:8002")
     ws_url = os.environ.get("HTK_MESSAGE_WS", "ws://127.0.0.1:8002/ws")
     agent_url = os.environ.get("HTK_AGENT_URL", "http://127.0.0.1:8003")
-    auth = AuthClient(httpx.Client(base_url=auth_url, timeout=5.0))
+    auth = AuthClient(httpx.Client(base_url=auth_url, timeout=httpx.Timeout(5.0, connect=3.0)))
 
     login = LoginWindow(auth)
     opened: list[QWidget] = []  # 창 객체가 사라지지 않게 붙잡아 둔다
 
     def open_main(tokens: TokenResponse, me: MeResponse) -> None:
         session = Session(auth, tokens, me)  # 토큰은 메모리에만 둔다 (파일에 저장하지 않음)
-        chat_http = ChatHttp(httpx.Client(base_url=message_url, timeout=5.0), session)
+        chat_http = ChatHttp(
+            httpx.Client(base_url=message_url, timeout=httpx.Timeout(5.0, connect=3.0)), session
+        )
         connection = ChatConnection(ws_url, session)
         chat = ChatWindow(me, chat_http, connection, lambda: auth.users(session.access_token))
-        agent = AgentClient(httpx.Client(base_url=agent_url, timeout=60.0), session)
+        agent = AgentClient(
+            httpx.Client(base_url=agent_url, timeout=httpx.Timeout(60.0, connect=3.0)), session
+        )
         window = MainWindow(chat, AssistantTab(agent, me), me)
         connection.event_received.connect(window.handle_event)
         connection.status_changed.connect(chat.status.setText)

@@ -40,6 +40,8 @@ class ClaimOut(BaseModel):
     cites: list[str] = Field(default_factory=list)
     steps: list[str] = Field(default_factory=list)  # 결재 순서
     step: int = 0  # 지금 몇 번째 단계인지 (0부터)
+    has_receipt: bool = False  # 영수증 원본을 볼 수 있나
+    doc_no: str = ""  # 결재가 끝났으면 결재 문서 번호
     fix_request: str = ""  # 보완 요청을 받았다면 그 내용
 
 

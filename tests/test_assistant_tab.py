@@ -9,8 +9,8 @@ from messenger_client.chat_window import ChatWindow
 from messenger_client.file_picker import places
 from messenger_client.main_window import MainWindow
 from messenger_client.widgets import Bubble, CardView
-from PySide6.QtCore import QMimeData, QPointF, Qt, QUrl
-from PySide6.QtGui import QDropEvent
+from PySide6.QtCore import QBuffer, QMimeData, QPointF, Qt, QUrl
+from PySide6.QtGui import QDropEvent, QImage
 from PySide6.QtWidgets import QLabel
 from pytestqt.qtbot import QtBot
 from shared.agent_api import (
@@ -43,6 +43,7 @@ CLAIM = ClaimOut(
     cites=["출장규정 제7조 4항"],
     steps=["제출", "팀장", "재무팀", "완료"],
     step=1,
+    has_receipt=True,
 )
 
 
@@ -85,6 +86,14 @@ class FakeAgent:
     def decide(self, claim: ClaimOut, action: str, comment: str = "") -> ActionResult:
         self.decided.append((claim.claim_no, action, comment))
         return ActionResult(decision="executed", message="처리했어요.")
+
+    def receipt(self, claim_no: str) -> tuple[bytes, str]:
+        out = QBuffer()
+        out.open(QBuffer.OpenModeFlag.WriteOnly)
+        picture = QImage(900, 300, QImage.Format.Format_RGB32)
+        picture.fill(Qt.GlobalColor.white)
+        picture.save(out, "PNG")  # type: ignore[call-overload]
+        return out.data().data(), "image/png"
 
     def policies(self) -> list[PolicyOut]:
         base = {"number": "1", "effective": "2026-01-01", "owner": "재무팀", "articles": 24}
@@ -220,6 +229,15 @@ def test_결재함은_결재자만_보고_반려는_사유를_적어야_한다(q
     card.send.click()
     qtbot.waitUntil(lambda: len(agent.decided) == 1, timeout=3000)
     assert agent.decided == [("EX-0001", "reject", "영수증이 흐려요")]
+
+
+def test_결재함에서_영수증_원본을_연다(qtbot: QtBot) -> None:
+    tab, _ = make_tab(qtbot, LEE)
+    qtbot.waitUntil(lambda: len(tab.inbox.cards) == 1, timeout=3000)
+    tab.inbox.cards[0].receipt_button.click()
+    qtbot.waitUntil(lambda: hasattr(tab, "receipt_dialog"), timeout=3000)
+    assert "EX-0001" in tab.receipt_dialog.windowTitle()
+    assert 0 < tab.receipt_dialog.picture.pixmap().width() <= 580  # 창 너비에 맞춘다
 
 
 class NoChat:

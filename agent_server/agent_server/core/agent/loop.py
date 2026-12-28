@@ -116,6 +116,7 @@ def describe(registry: ToolRegistry) -> list[ToolInfo]:
     return [
         ToolInfo(spec.name, spec.description, spec.input_model.model_json_schema())
         for spec in registry.all()
+        if spec.for_llm
     ]
 
 

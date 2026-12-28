@@ -4,6 +4,7 @@ import time
 
 from shared.auth_api import MeResponse, TokenResponse, UserSummary
 
+from auth_service.attempts import LoginAttempts
 from auth_service.passwords import hash_password, verify_password
 from auth_service.refresh import (
     REFRESH_TTL_SECONDS,
@@ -24,6 +25,10 @@ class LoginFailedError(Exception):
     """아이디가 없거나, 비밀번호가 틀렸거나, 비활성 계정. 셋을 구분해 알려 주지 않는다."""
 
 
+class TooManyAttemptsError(Exception):
+    """짧은 시간에 여러 번 틀림. 맞는 비밀번호여도 잠시 받지 않는다."""
+
+
 class UnknownUserError(Exception):
     """토큰은 맞지만 그 사용자가 저장소에 없음 (삭제된 계정 등)."""
 
@@ -38,18 +43,22 @@ class AuthService:
         users: UserRepository,
         private_key_pem: bytes,
         refresh_store: RefreshStore | None = None,
+        attempts: LoginAttempts | None = None,
     ) -> None:
+        self._attempts = attempts or LoginAttempts()
         self._users = users
         self._private_key = private_key_pem
         self._refresh = refresh_store if refresh_store is not None else MemoryRefreshStore()
 
     def login(self, username: str, password: str) -> TokenResponse:
+        if self._attempts.blocked(username):  # 없는 아이디도 똑같이 센다 (계정이 있는지 숨김)
+            raise TooManyAttemptsError
         user = self._users.get(username)
-        if user is None:
-            verify_password(_DUMMY_HASH, password)
+        matched = verify_password(user.password_hash if user else _DUMMY_HASH, password)
+        if user is None or not matched or not user.is_active:
+            self._attempts.failed(username)
             raise LoginFailedError
-        if not verify_password(user.password_hash, password) or not user.is_active:
-            raise LoginFailedError
+        self._attempts.succeeded(username)
         return self._issue_tokens(user)
 
     def refresh(self, refresh_token: str, now: int | None = None) -> TokenResponse:

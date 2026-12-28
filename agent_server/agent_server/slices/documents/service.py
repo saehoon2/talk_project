@@ -4,21 +4,24 @@ PDF 만들기는 시간이 걸리므로 작업 큐로 넘기고, 결재 요청�
 """
 
 import hashlib
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from agent_server.core.audit import AuditLog, AuditRecord
 from agent_server.core.jobs import JobQueue
 from agent_server.slices.documents.bundle import bundle_pdf, to_csv
-from agent_server.slices.documents.render import render_document
+from agent_server.slices.documents.render import CATEGORY_NAMES, STATUS_NAMES, render_document
 from agent_server.slices.documents.store import (
     DecidedClaim,
     Document,
     DocumentStore,
     ExportRecord,
     Filters,
+    Scan,
 )
 
+FindScan = Callable[[DecidedClaim], Scan | None]
 EXPORT_ROLES = {"finance", "admin"}  # 일괄 출력은 재무·관리자만
 VIEW_ROLES = {"finance", "admin"}  # 문서 한 장은 본인·같은 부서 팀장·재무·관리자
 
@@ -43,7 +46,14 @@ def sha256(data: bytes) -> str:
 
 
 class DocumentService:
-    def __init__(self, store: DocumentStore, audit: AuditLog, queue: JobQueue) -> None:
+    def __init__(
+        self,
+        store: DocumentStore,
+        audit: AuditLog,
+        queue: JobQueue,
+        find_scan: FindScan = lambda _claim: None,
+    ) -> None:
+        self._find_scan = find_scan  # 영수증 원본을 찾아 주는 함수 (조립 지점이 잇는다)
         self._store = store
         self._audit = audit
         self._queue = queue
@@ -57,7 +67,7 @@ class DocumentService:
         existing = self._store.get(doc_no)
         if existing is not None:  # 같은 알림이 두 번 와도 문서는 하나 (멱등)
             return existing
-        pdf = render_document(doc_no, claim)
+        pdf = render_document(doc_no, claim, self._find_scan(claim))
         document = Document(doc_no, claim, sha256(pdf), pdf)
         self._store.add(document)
         self._record(
@@ -89,7 +99,7 @@ class DocumentService:
             data = to_csv(docs).encode()
             file = ExportFile(data, "text/csv; charset=utf-8", "documents.csv")
         else:
-            data = bundle_pdf(docs, _describe(filters), now)
+            data = bundle_pdf(docs, _describe(filters), now, self._find_scan)
             file = ExportFile(data, "application/pdf", "documents.pdf")
         doc_nos = [d.doc_no for d in docs]
         digest = sha256(data)
@@ -128,4 +138,12 @@ def _plain(filters: Filters) -> dict[str, str]:
 
 
 def _describe(filters: Filters) -> str:
-    return ", ".join(f"{k}={v}" for k, v in _plain(filters).items()) or "전체"
+    names = {
+        "date_from": "시작",
+        "date_to": "끝",
+        "dept": "부서",
+        "category": "항목",
+        "status": "결과",
+    }
+    words = {**CATEGORY_NAMES, **STATUS_NAMES}
+    return ", ".join(f"{names[k]} {words.get(v, v)}" for k, v in _plain(filters).items()) or "전체"

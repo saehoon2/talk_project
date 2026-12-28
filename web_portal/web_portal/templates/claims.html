@@ -12,6 +12,8 @@
       {% if c.reason %}<dt>신청 사유</dt><dd>{{ c.reason }}</dd>{% endif %}
       {% if c.fix_request %}<dt>보완 요청</dt><dd>{{ c.fix_request }}</dd>{% endif %}</dl>
       {{ p.steps(c) }}
+      {% if c.has_receipt %}<a class="chip" href="/claims/{{ c.claim_no }}/receipt" target="_blank" rel="noopener">영수증 원본</a>{% endif %}
+      {% if c.doc_no %}<a class="chip" href="/documents/{{ c.doc_no }}.pdf" target="_blank" rel="noopener">결재 문서 {{ c.doc_no }}</a>{% endif %}
       {% if c.status == "needs_fix" %}
       <form class="actions" method="post" action="/claims/{{ c.claim_no }}/answer">
         <input type="hidden" name="version" value="{{ c.version }}">

@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% block title %}잠시 뒤에 다시{% endblock %}
+{% block body %}
+<h2>지금은 이 화면을 보여 드릴 수 없어요</h2>
+<p class="error">{{ message }}</p>
+<p><a class="button" href="{{ request.url.path }}">다시 시도</a></p>
+{% endblock %}

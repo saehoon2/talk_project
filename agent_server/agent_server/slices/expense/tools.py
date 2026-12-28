@@ -13,6 +13,7 @@ from shared.claims import Role
 from agent_server.core.harness.context import CallContext
 from agent_server.core.harness.levels import Level
 from agent_server.core.harness.registry import ToolRegistry, ToolSpec
+from agent_server.policies.loader import claim_days
 from agent_server.slices.expense.reason import said_by_user
 from agent_server.slices.expense.receipt import ReceiptReader, verify
 from agent_server.slices.expense.rules import Category, check_limit
@@ -35,6 +36,8 @@ class ClaimDesk(Protocol):
     ) -> dict[str, Any]: ...
 
     def my_claims(self, user_id: str) -> list[dict[str, Any]]: ...
+
+    def used_by_other(self, receipt_id: str, user_id: str) -> bool: ...
 
 
 class ReceiptInput(BaseModel):
@@ -79,6 +82,13 @@ def check_policy(args: LimitInput, _ctx: CallContext) -> dict[str, Any]:
     }
 
 
+def deadline(days: int) -> str:
+    """청구 기한이 지났으면 알려 줄 말, 아니면 빈 글."""
+    if days <= claim_days():
+        return ""
+    return f"지출한 지 {days}일 지나 청구 기한({claim_days()}일)을 넘김 (경비규정 제22조)"
+
+
 def register(
     registry: ToolRegistry, reader: ReceiptReader, desk: ClaimDesk, today: date | None = None
 ) -> None:
@@ -90,6 +100,7 @@ def register(
             "date": data.date.isoformat(),
             "merchant": data.merchant,
             "total": data.total,
+            "deadline": deadline(((today or date.today()) - data.date).days),
             "verification": {
                 "sum_check": checked.sum_check,
                 "user_match": checked.user_match,
@@ -108,7 +119,8 @@ def register(
             "city": args.city,
             "merchant": data.merchant,
             "receipt_date": data.date.isoformat(),
-            "days": ((today or date.today()) - data.date).days,
+            "days": (days := ((today or date.today()) - data.date).days),
+            "deadline": deadline(days),
         }
 
     def problems(args: ClaimInput, ctx: CallContext) -> list[str]:
@@ -116,6 +128,8 @@ def register(
         data = reader.read(args.receipt_id, ctx.user_id)
         checked = verify(data, args.amount, today or date.today())
         found = [] if checked.action == "continue" else [f"영수증 합계({data.total:,}원)와 다름"]
+        if desk.used_by_other(args.receipt_id, ctx.user_id):
+            found.append("다른 직원이 이미 청구에 쓴 영수증 (경비규정 제5조 3항)")
         return found
 
     def submit_problems(args: ClaimInput, ctx: CallContext) -> list[str]:
@@ -180,7 +194,8 @@ def register(
             ReceiptInput,
             read_receipt,
             "영수증 읽기·검산. 청구 전에 먼저 부른다. "
-            "user_match가 fail이면 영수증 금액(total)을 알리고 어느 금액이 맞는지 묻는다",
+            "user_match가 fail이면 영수증 금액(total)을 알리고 어느 금액이 맞는지 묻는다. "
+            "deadline에 글이 있으면 그대로 알린다",
         ),
         ToolSpec(
             "check_policy",
@@ -198,6 +213,7 @@ def register(
             submit_claim,
             "경비 청구 제출. 영수증과 금액이 같고 한도 안일 때만. 한 지출을 나눠서 제출할 수 없다",
             submit_problems,
+            details,
         ),
         ToolSpec(
             "request_exception",
@@ -207,6 +223,7 @@ def register(
             request_exception,
             "한도 초과 예외 승인 요청. 사용자가 사유를 직접 말했을 때만. 없으면 사유부터 묻는다",
             exception_problems,
+            details,
         ),
         ToolSpec("get_my_claims", Level.L0, STAFF, NoInput, get_my_claims, "내 청구 목록"),
     ]

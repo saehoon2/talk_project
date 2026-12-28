@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from shared.agent_api import ActionResult, ClaimOut, DecideRequest, PolicyOut, ReceiptOut
 from shared.claims import TokenClaims
 
+from agent_server.core.guard import RateLimiter
 from agent_server.core.harness.context import CallContext
 from agent_server.core.harness.runner import Decision, Harness
 from agent_server.policies.loader import policies
@@ -23,7 +24,12 @@ from agent_server.slices.expense.uploads import MAX_BYTES, ReceiptBox
 TOOLS = {"approve": "approve_claim", "reject": "reject_claim", "fix": "ask_fix"}
 
 
-def create_work_router(public_key_pem: bytes, harness: Harness, receipts: ReceiptBox) -> APIRouter:
+def create_work_router(
+    public_key_pem: bytes,
+    harness: Harness,
+    receipts: ReceiptBox,
+    limiter: RateLimiter | None = None,
+) -> APIRouter:
     router = APIRouter(prefix="/agent")
     Claims = Annotated[TokenClaims, Depends(claims_dependency(public_key_pem))]
 
@@ -40,6 +46,11 @@ def create_work_router(public_key_pem: bytes, harness: Harness, receipts: Receip
 
     @router.post("/receipts")
     async def upload(request: Request, claims: Claims) -> ReceiptOut:
+        if limiter is not None and not limiter.allow(f"upload:{claims.sub}"):
+            raise HTTPException(
+                status.HTTP_429_TOO_MANY_REQUESTS,
+                "영수증을 너무 자주 올렸어요. 1분 뒤에 다시 해 주세요",
+            )
         content = bytearray()
         async for chunk in request.stream():  # 다 받기 전에 크기를 확인한다
             content += chunk
@@ -58,7 +69,25 @@ def create_work_router(public_key_pem: bytes, harness: Harness, receipts: Receip
         result = harness.call(by_human(claims), tool, {})
         if result.decision is not Decision.EXECUTED:
             raise HTTPException(status.HTTP_403_FORBIDDEN, "결재함은 팀장과 재무팀만 볼 수 있어요")
-        return [claim_out(c) for c in result.output["claims"]]
+        rows = result.output["claims"]
+        return [
+            claim_out(c).model_copy(
+                update={"has_receipt": receipts.has(c["receipt_id"], c["user_id"])}
+            )
+            for c in rows
+        ]
+
+    @router.get("/claims/{claim_no}/receipt")
+    def receipt(claim_no: str, claims: Claims) -> Response:
+        """결재자가 AI가 읽은 값 대신 원본을 직접 본다. 누가 봤는지는 감사 로그에 남는다."""
+        result = harness.call(by_human(claims), "open_receipt", {"claim_no": claim_no})
+        if result.decision is not Decision.EXECUTED:
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "볼 수 없는 영수증입니다")
+        found = receipts.original(result.output["receipt_id"], result.output["user_id"])
+        if found is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "올린 영수증 파일이 없습니다")
+        headers = {"X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-store"}
+        return Response(found[0], media_type=found[1], headers=headers)
 
     @router.post("/claims/{claim_no}/{action}")
     def decide(

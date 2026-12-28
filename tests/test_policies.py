@@ -3,7 +3,7 @@
 import re
 
 import pytest
-from agent_server.policies.loader import PolicyFormatError, limits, parse, policies
+from agent_server.policies.loader import PolicyFormatError, claim_days, limits, parse, policies
 from agent_server.policies.pdf import render_policy
 from agent_server.slices.expense.rules import check_limit
 from agent_server.slices.policy_qa.clauses import CLAUSES
@@ -44,3 +44,7 @@ def test_형식이_틀린_조항은_빠뜨리지_않고_멈춘다() -> None:
 def test_PDF는_다시_만들어도_같다() -> None:
     first = render_policy(policies()[0])
     assert first.startswith(b"%PDF") and first == render_policy(policies()[0])
+
+
+def test_청구_기한도_규정_글에서_읽는다() -> None:
+    assert claim_days() == 30 and "30일 안에" in BY_CITE["경비규정 제22조"]

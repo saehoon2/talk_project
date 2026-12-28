@@ -61,6 +61,15 @@ def create_app(backend: Backend, public_key_pem: bytes, secure_cookie: bool = Fa
         url = f"/login?message={message}" if message else "/login"
         return RedirectResponse(url, status_code=303)
 
+    @app.exception_handler(BackendError)
+    def backend_down(request: Request, exc: BackendError) -> Response:
+        """다른 서버가 꺼졌거나 거절했을 때. 500 대신 이유를 보여 준다."""
+        if exc.status == 401:  # 화면을 여는 사이 로그인이 끝남
+            return to_login("로그인이 만료됐어요")
+        shown = page(request, "error.html", viewer(request), message=str(exc))
+        shown.status_code = exc.status or 503
+        return shown
+
     @app.get("/health")
     def health() -> dict[str, str]:
         return {"status": "ok", "service": "web"}
@@ -183,6 +192,10 @@ def create_app(backend: Backend, public_key_pem: bytes, secure_cookie: bool = Fa
         back = "/claims" if action == "answer" else "/inbox"
         return RedirectResponse(f"{back}?{urlencode({'message': message})}", status_code=303)
 
+    @app.get("/claims/{claim_no}/receipt", response_model=None)
+    def receipt(request: Request, claim_no: str) -> Response:
+        return passthrough(request, f"/agent/claims/{quote(claim_no)}/receipt", None)
+
     @app.get("/policies", response_model=None)
     def policy_list(request: Request) -> Response:
         who = viewer(request)
@@ -232,7 +245,9 @@ def create_app(backend: Backend, public_key_pem: bytes, secure_cookie: bool = Fa
             resp = backend.download(who.token, url, params)
         except BackendError as exc:
             return Response(str(exc), status_code=exc.status or 502, media_type="text/plain")
-        headers = {"Content-Disposition": resp.headers.get("content-disposition", "")}
+        headers = {"X-Content-Type-Options": "nosniff"}
+        if name := resp.headers.get("content-disposition"):
+            headers["Content-Disposition"] = name
         return Response(resp.content, media_type=resp.headers["content-type"], headers=headers)
 
     return app

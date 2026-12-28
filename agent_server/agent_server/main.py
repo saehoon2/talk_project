@@ -31,7 +31,7 @@ from agent_server.pg_store import PostgresAuditLog, PostgresPendingStore
 from agent_server.slices.approval import tools as approval
 from agent_server.slices.approval.pg_store import PostgresClaimStore
 from agent_server.slices.approval.store import Claim, ClaimStore, HistoryEntry, MemoryClaimStore
-from agent_server.slices.approval.workflow import ApprovalService, OnFinal
+from agent_server.slices.approval.workflow import ApprovalService, OnFinal, name
 from agent_server.slices.demo import tools as demo
 from agent_server.slices.documents.pg_store import PostgresDocumentStore
 from agent_server.slices.documents.service import DocumentService
@@ -40,6 +40,7 @@ from agent_server.slices.documents.store import (
     DocumentStore,
     HistoryLine,
     MemoryDocumentStore,
+    Scan,
 )
 from agent_server.slices.expense import tools as expense
 from agent_server.slices.expense.reader_openai import OpenAIReceiptReader
@@ -83,11 +84,18 @@ def build_app() -> FastAPI:
 
     message_url = os.environ.get("HTK_MESSAGE_URL", "http://127.0.0.1:8002")
     notify_key = os.environ.get("HTK_NOTIFY_KEY", "")
-    notifier = HttpNotifier(httpx.Client(base_url=message_url, timeout=5.0), notify_key)
+    notifier = HttpNotifier(
+        httpx.Client(base_url=message_url, timeout=httpx.Timeout(5.0, connect=3.0)), notify_key
+    )
 
-    documents = DocumentService(documents_store, audit, ThreadJobQueue())
-    on_final = document_hook(documents)
     receipts = build_receipts()
+
+    def find_scan(claim: DecidedClaim) -> Scan | None:
+        found = receipts.original(claim.receipt_id, claim.user_id)
+        return Scan(*found) if found else None
+
+    documents = DocumentService(documents_store, audit, ThreadJobQueue(), find_scan)
+    on_final = document_hook(documents)
     registry = build_registry(notifier, claims, index, receipts, on_final)
     harness = Harness(registry, audit)
     counter = build_counter()
@@ -97,9 +105,10 @@ def build_app() -> FastAPI:
         llm = BudgetLLM(llm, counter, daily_calls)
     agent = Agent(llm, harness, describe(registry), pending, memory=MemoryConversations())
     limit = int(os.environ.get("HTK_RATE_LIMIT", "20"))  # 한 사람이 1분에 보낼 수 있는 말 수
-    app = create_app(public_key, agent, RateLimiter(counter, limit, 60))
+    limiter = RateLimiter(counter, limit, 60)
+    app = create_app(public_key, agent, limiter)
     app.include_router(create_admin_router(public_key, audit, documents))
-    app.include_router(create_work_router(public_key, harness, receipts))
+    app.include_router(create_work_router(public_key, harness, receipts, limiter))
     return app
 
 
@@ -139,6 +148,9 @@ def document_hook(documents: DocumentService) -> OnFinal:
             claim.status,
             lines[-1].at,
             lines,
+            claim.receipt_id,
+            claim.details,
+            {u: name(u) for u in (claim.user_id, *(h.actor for h in lines))},
         )
         documents.claim_decided(decided)
 

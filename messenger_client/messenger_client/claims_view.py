@@ -7,6 +7,7 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLineEdit, QPushButton, QVBoxLayout, QWidget
 from shared.agent_api import ActionResult, CardRow, ClaimOut
 
+from messenger_client import theme
 from messenger_client.background import run_in_background
 from messenger_client.widgets import (
     STATUS_TONES,
@@ -56,6 +57,7 @@ class ClaimCard(QFrame):
         inbox: bool,
         on_act: Callable[[ClaimOut, str, str], None],
         on_open: Callable[[str], None],
+        on_receipt: Callable[[str], None],
     ) -> None:
         super().__init__()
         self.claim = claim
@@ -86,6 +88,12 @@ class ClaimCard(QFrame):
         if claim.fix_request:
             rows.append(CardRow(label="보완 요청", value=claim.fix_request))
         self._box.addWidget(rows_view(rows))
+        if claim.has_receipt:
+            self.receipt_button = button(
+                "영수증 원본 보기", lambda: on_receipt(claim.claim_no), "chip"
+            )
+            self.receipt_button.setIcon(theme.pixmap("receipt", theme.SUB, 16))
+            self._box.addWidget(self.receipt_button, 0, Qt.AlignmentFlag.AlignLeft)
         if claim.cites:
             self._box.addWidget(chips(claim.cites, on_open))
         self._box.addWidget(steps_view(claim))
@@ -140,6 +148,7 @@ class ClaimCard(QFrame):
 
 class ClaimsView(QWidget):
     loaded = Signal(int)  # 목록을 받으면 건수를 알린다
+    receipt_asked = Signal(str)  # 영수증 원본을 볼 청구 번호
 
     def __init__(self, api: ClaimsApi, box: str, on_open: Callable[[str], None]) -> None:
         super().__init__()
@@ -165,7 +174,7 @@ class ClaimsView(QWidget):
         inbox = self._kind == "inbox"
         self.cards = []
         for claim in claims if inbox else reversed(claims):  # 내 청구는 최근 것부터
-            card = ClaimCard(claim, inbox, self._act, self._on_open)
+            card = ClaimCard(claim, inbox, self._act, self._on_open, self.receipt_asked.emit)
             self.cards.append(card)
             self.list.add(card, side="full")
         if not claims:

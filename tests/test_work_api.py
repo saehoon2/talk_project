@@ -11,6 +11,8 @@ from agent_server.core.agent.loop import Agent, describe
 from agent_server.core.agent.memory import TTL_SECONDS, MemoryConversations
 from agent_server.core.agent.pending import MemoryPendingStore
 from agent_server.core.audit import MemoryAuditLog
+from agent_server.core.guard import MemoryCounter, RateLimiter
+from agent_server.core.harness.registry import ToolRegistry
 from agent_server.core.harness.runner import Harness
 from agent_server.core.notify import MemoryNotifier
 from agent_server.main import build_registry
@@ -26,6 +28,7 @@ from agent_server.slices.expense.uploads import ReceiptBox
 from agent_server.slices.policy_qa.clauses import CLAUSES
 from agent_server.slices.policy_qa.search import HashEmbedder, MemoryPolicyIndex
 from agent_server.work_api import create_work_router
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 PNG = b"\x89PNG\r\n\x1a\nfake"
@@ -37,11 +40,12 @@ class FakeFiles:
 
     def __init__(self) -> None:
         self.count = 0
+        self.days = 1  # 며칠 전에 쓴 영수증인지
 
     def read_file(self, path: Path) -> ReceiptData:
         self.count += 1
         items = [ReceiptItem(name="정식", amount=180_000)]
-        day = date.today() - timedelta(days=1)
+        day = date.today() - timedelta(days=self.days)
         return ReceiptData(date=day, merchant="한식당 가온", items=items, total=180_000)
 
 
@@ -218,3 +222,63 @@ def test_대화_기억은_시간이_지나면_잊는다() -> None:
     assert memory.recall("lee") == []
     now[0] = TTL_SECONDS + 1.0
     assert memory.recall("kim") == []
+
+
+def test_결재자와_본인만_영수증_원본을_보고_기록이_남는다(
+    http: TestClient, as_user: As, audit: MemoryAuditLog
+) -> None:
+    kim, lee = as_user("kim"), as_user("lee")
+    receipt = http.post("/agent/receipts", content=PNG, headers=kim).json()["receipt_id"]
+    no = claim(http, kim, "4명 점심 18만 원 청구해 줘", receipt)
+    assert http.get("/agent/claims/inbox", headers=lee).json()[0]["has_receipt"] is True
+    seen = http.get(f"/agent/claims/{no}/receipt", headers=lee)
+    assert (seen.content, seen.headers["content-type"]) == (PNG, "image/png")
+    assert seen.headers["x-content-type-options"] == "nosniff"
+    assert ("open_receipt", "lee") in [(r.tool, r.user_id) for r in audit.records]
+    lee_no = claim(http, lee, "4명 점심 18만 원 r-1124 청구해 줘")
+    assert http.get(f"/agent/claims/{lee_no}/receipt", headers=kim).status_code == 403
+    assert http.get("/agent/claims/EX-9999/receipt", headers=kim).status_code == 403
+    assert http.get(f"/agent/claims/{lee_no}/receipt", headers=lee).status_code == 404  # 연습용
+
+
+def test_기한이_지난_영수증은_올리기_전에_알려_준다(
+    http: TestClient, as_user: As, files: FakeFiles
+) -> None:
+    kim, files.days = as_user("kim"), 60
+    receipt = http.post("/agent/receipts", content=PNG, headers=kim).json()["receipt_id"]
+    text = "4명 점심 18만 원 청구해 줘"
+    body = {"text": text, "receipt_id": receipt}
+    reply = http.post("/agent/chat", json=body, headers=kim).json()
+    assert "기한이 지난 영수증" in reply["reply"] and "규정 안의 건" not in reply["reply"]
+    assert reply["cards"][0]["rows"][0]["badge"] == "청구 기한 지남"
+    late = {r["label"]: r["value"] for r in reply["pending"]["rows"]}["청구 기한"]
+    assert "60일" in late and "제22조" in late
+    claim(http, kim, text, receipt)
+    assert http.get("/agent/claims/inbox", headers=as_user("lee")).json()[0]["advice"] == "반려"
+
+
+def test_다른_직원이_쓴_영수증은_다시_쓸_수_없다(http: TestClient, as_user: As) -> None:
+    kim, lee = as_user("kim"), as_user("lee")
+    text = "4명 점심 18만 원 청구해 줘"
+    first = http.post("/agent/receipts", content=PNG, headers=kim).json()["receipt_id"]
+    no = claim(http, kim, text, first)
+    same = http.post("/agent/receipts", content=PNG, headers=lee).json()["receipt_id"]
+    body = {"text": text, "receipt_id": same}
+    reply = http.post("/agent/chat", json=body, headers=lee).json()
+    assert reply["pending"] is None and "제5조 3항" in reply["reply"]
+    # 다시 찍은 사진은 파일이 다르다: 막지는 못해도 결재자에게 알린다
+    again = http.post("/agent/receipts", content=PNG + b"2", headers=lee).json()["receipt_id"]
+    claim(http, lee, text, again)
+    [seen] = http.get("/agent/claims/inbox", headers=as_user("park")).json()
+    assert seen["advice"] == "확인 필요" and no in seen["advice_reasons"][-1]
+
+
+def test_영수증을_너무_자주_올리면_막는다(public_key: bytes, tmp_path: Path, as_user: As) -> None:
+    box = ReceiptBox(tmp_path, SampleReceiptReader(), None)
+    app = FastAPI()
+    limiter = RateLimiter(MemoryCounter(), 2, 60, clock=lambda: 0.0)
+    harness = Harness(ToolRegistry(), MemoryAuditLog())
+    app.include_router(create_work_router(public_key, harness, box, limiter))
+    http, kim = TestClient(app), as_user("kim")
+    codes = [http.post("/agent/receipts", content=PNG, headers=kim).status_code for _ in range(3)]
+    assert codes == [200, 200, 429]

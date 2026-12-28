@@ -1,5 +1,7 @@
 """결재 문서화(v1.1) 시험: 결재가 끝나면 문서가 생기고, 같은 내용이면 같은 지문이 나온다."""
 
+import io
+from dataclasses import replace
 from datetime import UTC, datetime
 
 from agent_server.core.audit import MemoryAuditLog
@@ -8,15 +10,18 @@ from agent_server.core.notify import MemoryNotifier
 from agent_server.main import document_hook
 from agent_server.slices.approval.store import Claim, MemoryClaimStore
 from agent_server.slices.approval.workflow import ApprovalService
-from agent_server.slices.documents.bundle import to_csv
+from agent_server.slices.documents.bundle import _draw, bundle_pdf, to_csv
 from agent_server.slices.documents.render import render_document
 from agent_server.slices.documents.service import DocumentService, sha256
 from agent_server.slices.documents.store import (
     DecidedClaim,
+    Document,
     Filters,
     HistoryLine,
     MemoryDocumentStore,
+    Scan,
 )
+from PIL import Image
 
 AT = datetime(2026, 12, 7, 5, 30, tzinfo=UTC)
 CLAIM = DecidedClaim(
@@ -99,4 +104,35 @@ def test_기간_부서_상태로_찾고_CSV로() -> None:
     assert len(store.search(Filters(date_from=day, date_to=day, dept="영업팀"))) == 1
     assert store.search(Filters(status="rejected")) == []
     lines = to_csv(store.search(Filters())).splitlines()
-    assert lines[1].startswith("DOC-0001,EX-0001,kim,영업팀,meal,180000,approved,2026-12-07 14:30,")
+    assert lines[1].startswith(
+        "DOC-0001,EX-0001,kim,영업팀,접대비(식대),180000,승인,2026-12-07 14:30,"
+    )
+
+
+def png() -> bytes:
+    out = io.BytesIO()
+    Image.new("RGB", (400, 700), "white").save(out, "PNG")
+    return out.getvalue()
+
+
+def test_문서에는_영수증_그림과_이름이_들어가고_그림이_다르면_지문도_다르다() -> None:
+    named = replace(CLAIM, people={"kim": "김민준"})
+    scan = Scan(png(), "image/png")
+    plain, scanned = render_document("D", named), render_document("D", named, scan)
+    assert b"/Subtype /Image" in scanned and b"/Subtype /Image" not in plain
+    assert scanned == render_document("D", named, scan)
+    assert named.name("kim") == "김민준" and named.name("lee") == "lee"
+    assert render_document("D", named, Scan(b"%PDF-1.7", "application/pdf")).startswith(b"%PDF")
+
+
+def test_합본_목차의_쪽_번호는_여러_쪽짜리_문서가_있어도_맞다() -> None:
+    fix = HistoryLine(AT, "ask_fix", "lee", "submitted", "needs_fix", "보완")
+    long = replace(CLAIM, history=(fix,) * 60)
+    docs = [Document(f"DOC-{n:04d}", CLAIM if n else long, "", b"") for n in range(45)]
+    assert bundle_pdf(docs, "전체", AT).startswith(b"%PDF")
+    pages = [0] * len(docs)
+    while (actual := _draw(docs, [None] * len(docs), pages, "전체", AT)[1]) != pages:
+        pages = actual
+    assert pages[0] == 3  # 45건이면 목차가 두 쪽이다
+    assert pages[1] > 4  # 첫 문서가 여러 쪽이라 뒤가 밀린다
+    assert pages[-1] - pages[1] == len(docs) - 2

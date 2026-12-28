@@ -11,6 +11,7 @@ from auth_service.service import (
     AuthService,
     LoginFailedError,
     RefreshFailedError,
+    TooManyAttemptsError,
     UnknownUserError,
 )
 from auth_service.tokens import InvalidTokenError, verify_access_token
@@ -42,6 +43,11 @@ def create_app(service: AuthService, public_key_pem: bytes) -> FastAPI:
         except LoginFailedError as exc:
             raise HTTPException(
                 status.HTTP_401_UNAUTHORIZED, "아이디 또는 비밀번호가 올바르지 않습니다"
+            ) from exc
+        except TooManyAttemptsError as exc:
+            raise HTTPException(
+                status.HTTP_429_TOO_MANY_REQUESTS,
+                "로그인에 여러 번 실패했어요. 5분쯤 뒤에 다시 시도해 주세요",
             ) from exc
 
     @app.post("/auth/refresh")

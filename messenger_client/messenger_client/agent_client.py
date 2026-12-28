@@ -52,6 +52,11 @@ class AgentClient:
         resp = self._send("POST", f"/agent/claims/{claim.claim_no}/{action}", json=body)
         return ActionResult.model_validate(resp.json())
 
+    def receipt(self, claim_no: str) -> tuple[bytes, str]:
+        """영수증 원본과 형식(image/png 등)."""
+        resp = self._send("GET", f"/agent/claims/{claim_no}/receipt")
+        return resp.content, resp.headers.get("content-type", "")
+
     def policies(self) -> list[PolicyOut]:
         return [PolicyOut.model_validate(p) for p in self._send("GET", "/agent/policies").json()]
 

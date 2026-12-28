@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Protocol
 
 from PySide6.QtCore import QStandardPaths, Qt, QUrl, Signal
-from PySide6.QtGui import QDesktopServices, QDragEnterEvent, QDropEvent
+from PySide6.QtGui import QDesktopServices, QDragEnterEvent, QDropEvent, QPixmap
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -26,6 +26,7 @@ from messenger_client import theme
 from messenger_client.background import run_in_background
 from messenger_client.claims_view import ClaimsView
 from messenger_client.file_picker import KINDS, pick_receipt
+from messenger_client.receipt_view import ReceiptDialog
 from messenger_client.widgets import (
     CARD_WIDTH,
     ROW_SIZE,
@@ -75,6 +76,8 @@ class AgentApi(Protocol):
     def claims(self, box: str) -> list[ClaimOut]: ...
 
     def decide(self, claim: ClaimOut, action: str, comment: str = "") -> ActionResult: ...
+
+    def receipt(self, claim_no: str) -> tuple[bytes, str]: ...
 
     def policies(self) -> list[PolicyOut]: ...
 
@@ -287,6 +290,8 @@ class AssistantTab(QWidget):
         self.policy = ChatPane(api, "policy", self.open_policy)
         self.mine = ClaimsView(api, "mine", self.open_policy)
         self.inbox = ClaimsView(api, "inbox", self.open_policy)
+        for view in (self.mine, self.inbox):
+            view.receipt_asked.connect(self.open_receipt)
         self.pages: dict[str, QWidget] = {
             "inbox": self.inbox,
             "expense": self.expense,
@@ -382,6 +387,25 @@ class AssistantTab(QWidget):
         run_in_background(
             lambda: (title, self._api.policy_pdf(title)), self._open_file, self.notified.emit
         )
+
+    def open_receipt(self, claim_no: str) -> None:
+        run_in_background(
+            lambda: (claim_no, *self._api.receipt(claim_no)),
+            self._show_receipt,
+            self.notified.emit,
+        )
+
+    def _show_receipt(self, got: tuple[str, bytes, str]) -> None:
+        claim_no, content, kind = got
+        if kind == "application/pdf":
+            self._open_file((f"영수증_{claim_no}", content))
+            return
+        picture = QPixmap()
+        if not picture.loadFromData(content):
+            self.notified.emit("영수증 그림을 열 수 없어요")
+            return
+        self.receipt_dialog = ReceiptDialog(self, claim_no, picture)
+        self.receipt_dialog.show()
 
     def _open_file(self, got: tuple[str, bytes]) -> None:
         folder = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.TempLocation)

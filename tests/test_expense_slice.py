@@ -26,6 +26,9 @@ class FakeDesk:
     def my_claims(self, user_id: str) -> list[dict[str, Any]]:
         return [c for c in self.submitted if c["user_id"] == user_id]
 
+    def used_by_other(self, receipt_id: str, user_id: str) -> bool:
+        return False
+
 
 @pytest.fixture
 def desk() -> FakeDesk:

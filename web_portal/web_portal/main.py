@@ -18,8 +18,8 @@ def build_app() -> FastAPI:
     auth_url = os.environ.get("HTK_AUTH_URL", "http://127.0.0.1:8001")
     agent_url = os.environ.get("HTK_AGENT_URL", "http://127.0.0.1:8003")
     backend = Backend(
-        httpx.Client(base_url=auth_url, timeout=10.0),
-        httpx.Client(base_url=agent_url, timeout=30.0),
+        httpx.Client(base_url=auth_url, timeout=httpx.Timeout(10.0, connect=3.0)),
+        httpx.Client(base_url=agent_url, timeout=httpx.Timeout(30.0, connect=3.0)),
     )
     secure = os.environ.get("HTK_SECURE_COOKIE", "") == "1"  # 배포(HTTPS)에서는 1
     return create_app(backend, public_key, secure_cookie=secure)

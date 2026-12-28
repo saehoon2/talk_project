@@ -7,6 +7,7 @@ import contextlib
 from collections.abc import Callable
 from typing import Any, Literal
 
+from agent_server.core.harness.registry import ToolError
 from agent_server.core.notify import Notifier, NotifyError
 from agent_server.slices.approval.advice import advise
 from agent_server.slices.approval.store import (
@@ -27,7 +28,7 @@ OnFinal = Callable[[Claim, list[HistoryEntry]], None]
 Decision = Literal["approve", "reject", "ask_fix"]
 
 
-class ApprovalError(Exception):
+class ApprovalError(ToolError):
     """이 단계에서 이 사람이 할 수 없는 결재 (역할·소속·단계가 맞지 않음)."""
 
 
@@ -56,6 +57,7 @@ def summary(claim: Claim) -> dict[str, Any]:
         "status": claim.status,
         "status_name": STATUS_NAMES[claim.status],
         "version": claim.version,
+        "receipt_id": claim.receipt_id,
         "details": claim.details,
     }
 
@@ -115,6 +117,13 @@ class ApprovalService:
     def my_claims(self, user_id: str) -> list[dict[str, Any]]:
         return [self._mine(c) for c in self._store.list_where(user_id=user_id)]
 
+    def used_by_other(self, receipt_id: str, user_id: str) -> bool:
+        """영수증 번호는 파일 내용으로 만들므로, 같은 파일이면 누가 올려도 번호가 같다."""
+        return any(
+            c.receipt_id == receipt_id and c.user_id != user_id and c.status != "rejected"
+            for c in self._store.list_where()
+        )
+
     def _mine(self, claim: Claim) -> dict[str, Any]:
         asked = ""
         if claim.status == "needs_fix":
@@ -133,7 +142,7 @@ class ApprovalService:
         return [self._reviewed(c) for c in found]
 
     def _reviewed(self, claim: Claim) -> dict[str, Any]:
-        advice = advise(claim, self._store.list_where(user_id=claim.user_id))
+        advice = advise(claim, self._store.list_where())
         return {
             **summary(claim),
             "advice": advice.verdict,
@@ -182,6 +191,18 @@ class ApprovalService:
         if changed.status in FINAL and self._on_final is not None:
             self._on_final(changed, self._store.history(claim_no))
         return summary(changed)
+
+    def receipt_of(self, claim_no: str, *, user_id: str, role: str, dept: str) -> dict[str, str]:
+        """영수증 원본을 볼 수 있는 사람인지 확인하고, 누구의 어떤 영수증인지 알려 준다."""
+        claim = self._store.get(claim_no)
+        allowed = claim is not None and (
+            claim.user_id == user_id
+            or role in ("finance", "admin")
+            or (role == "team_lead" and claim.dept == dept)
+        )
+        if claim is None or not allowed:  # 있는 번호인지도 알려 주지 않는다
+            raise ApprovalError("볼 수 없는 영수증입니다")
+        return {"receipt_id": claim.receipt_id, "user_id": claim.user_id}
 
     def answer_fix(self, claim_no: str, *, user_id: str, comment: str) -> dict[str, Any]:
         """보완 요청에 답하고 다시 올린다. 결재는 처음(팀장)부터 다시 받는다."""

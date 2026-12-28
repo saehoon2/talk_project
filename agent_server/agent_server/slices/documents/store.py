@@ -31,6 +31,20 @@ class DecidedClaim:
     status: str  # approved · rejected
     decided_at: datetime
     history: tuple[HistoryLine, ...]
+    receipt_id: str = ""
+    details: dict[str, Any] = field(default_factory=dict)  # 영수증·한도 검사 결과
+    people: dict[str, str] = field(default_factory=dict)  # 아이디 → 결재할 때의 이름
+
+    def name(self, user_id: str) -> str:
+        return self.people.get(user_id, user_id)
+
+
+@dataclass(frozen=True)
+class Scan:
+    """올린 영수증 원본."""
+
+    content: bytes
+    media_type: str
 
 
 @dataclass(frozen=True)

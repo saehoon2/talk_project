@@ -111,3 +111,20 @@ def policies() -> tuple[Policy, ...]:
 @cache
 def limits() -> dict[str, Limit]:
     return {limit.key: limit for policy in policies() for limit in policy.limits}
+
+
+@cache
+def claim_days() -> int:
+    """경비를 청구할 수 있는 기한(일). 경비규정 제22조의 글에서 읽는다."""
+    texts = [
+        p.text
+        for policy in policies()
+        for chapter in policy.chapters
+        for article in chapter.articles
+        for p in article.paragraphs
+        if (policy.title, article.number) == ("경비규정", "제22조")
+    ]
+    found = re.search(r"(\d+)일 안에", " ".join(texts))
+    if found is None:
+        raise PolicyFormatError("경비규정 제22조에서 청구 기한을 찾지 못함")
+    return int(found[1])

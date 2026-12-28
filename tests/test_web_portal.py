@@ -1,8 +1,10 @@
 """웹 포털 시험. 진짜 인증·업무도우미 서버 앱을 네트워크 없이 붙이고, 브라우저처럼 폼을 보낸다."""
 
+import io
 from datetime import date, timedelta
 from pathlib import Path
 
+import httpx
 import pytest
 from agent_server.admin_api import create_admin_router
 from agent_server.api import create_app as create_agent_app
@@ -23,8 +25,18 @@ from agent_server.slices.policy_qa.clauses import CLAUSES
 from agent_server.slices.policy_qa.search import HashEmbedder, MemoryPolicyIndex
 from agent_server.work_api import create_work_router
 from fastapi.testclient import TestClient
+from PIL import Image
 from web_portal.app import create_app
 from web_portal.backend import Backend
+
+
+def small_png() -> bytes:
+    out = io.BytesIO()
+    Image.new("RGB", (40, 60), "white").save(out, "PNG")
+    return out.getvalue()
+
+
+PNG = small_png()
 
 
 class FakeFiles:
@@ -134,7 +146,7 @@ def test_결재가_끝나면_문서함에_문서가_생긴다(portal: TestClient
 def test_영수증을_올려_청구하고_결재함에서_승인한다(portal: TestClient) -> None:
     login(portal, "kim")
     assert "볼 수 없는 화면이에요" in portal.get("/inbox").text
-    file = {"receipt": ("점심.png", b"\x89PNG\r\n\x1a\nfake", "image/png")}
+    file = {"receipt": ("점심.png", PNG, "image/png")}
     form = {"text": "어제 거래처 4명 점심 18만 원 청구해 줘"}
     part = portal.post("/chat/send", data=form, files=file).text
     assert "영수증 인식 결과" in part and "규정 충족" in part and "점심.png" in part
@@ -144,13 +156,31 @@ def test_영수증을_올려_청구하고_결재함에서_승인한다(portal: T
     login(portal, "lee")
     page = portal.get("/inbox").text
     assert "AI 권고: 승인" in page and "한식당 가온" in page
+    assert "/claims/EX-0001/receipt" in page
+    assert portal.get("/claims/EX-0001/receipt").content == PNG
     empty = portal.post("/claims/EX-0001/reject", data={"version": "1"})
     assert "사유를 적어 주세요" in empty.text
     done = portal.post("/claims/EX-0001/approve", data={"version": "1"})
     assert "승인 완료" in done.text and "결재를 기다리는 청구가 없어요" in done.text
+    portal.post("/logout")
+    login(portal, "kim")
+    assert "/documents/DOC-0001.pdf" in portal.get("/claims").text  # 본인도 결재 문서를 연다
+    assert portal.get("/documents/DOC-0001.pdf").content.startswith(b"%PDF")
 
 
 def test_규정_문서를_웹에서_연다(portal: TestClient) -> None:
     login(portal, "kim")
     assert "출장규정" in portal.get("/policies").text
     assert portal.get("/policies/출장규정.pdf").content.startswith(b"%PDF")
+
+
+def test_업무도우미가_꺼져_있으면_오류_대신_이유를_보여_준다(
+    auth_http: TestClient, public_key: bytes
+) -> None:
+    down = httpx.Client(base_url="http://127.0.0.1:1", timeout=1.0)
+    portal = TestClient(create_app(Backend(auth_http, down), public_key))
+    login(portal, "lee")
+    for path in ("/inbox", "/claims", "/policies"):
+        page = portal.get(path)
+        assert page.status_code == 503 and "서버에 연결할 수 없습니다" in page.text
+    assert portal.get("/chat").status_code == 200  # 대화 화면은 그대로 열린다

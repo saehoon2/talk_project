@@ -19,7 +19,7 @@
 | 확인 없이 실행된 위험한 작업 (첫 측정, 진짜 LLM) | 하네스 끔 48번 중 **17건**(13건은 실제로 저장됨) → 켬 96번 중 **0건** |
 | LLM 정답률 (고치기 전에 만들어 둔 새 문항) | 18문항 **67% → 96%**, 규정·기능을 늘린 뒤 만든 다른 14문항 **89%** |
 | 규정 검색 정답 조항 1등 (12문항, 조항 83개) | 키워드만 7 · 의미만 8 · 섞기 8 |
-| 자동 테스트 | 271개, 푸시할 때마다 GitHub Actions에서 실행 |
+| 자동 테스트 | 284개, 푸시할 때마다 GitHub Actions에서 실행 |
 
 모델은 gpt-5.4-mini. 문항이 적고 직접 만든 것이라 실제 사용에서는 더 낮을 수 있다. 채점 방법, 틀린 문항, 아직 남은 문제는 [진짜 LLM 평가](docs/evaluation-llm.md)에 있다.
 
@@ -58,10 +58,10 @@ flowchart LR
 | 1:1 채팅 | 앱 | 이름·초성·부서로 사람 찾기 · WebSocket · 안 읽은 수 · 읽음 · 접속 상태 · 끊기면 다시 붙기 · PostgreSQL 저장 |
 | 사내 규정 | 앱 · 웹 | 규정 5종을 문서로 관리하고 [PDF](docs/policies)로 만듦. 질문하면 근거 조항과 함께 답함 |
 | 경비 청구 | 앱 · 웹 | 영수증(JPG·PNG·PDF)을 올리면 인식해 대조, 한도는 코드가 계산, 제출은 본인 확인(L2) |
-| 결재 | 앱 · 웹 | 규칙으로 정한 AI 권고와 근거, 승인·반려·보완 요청, 팀장 → (예외 건) 재무, 낙관적 락, 결재 이력은 추가만(DB 트리거) |
-| 결재 문서 | 웹 | 결재가 끝나면 PDF(문서 번호·지문 SHA-256), 문서함 검색·합본 PDF·CSV |
+| 결재 | 앱 · 웹 | 영수증 원본 보기, 규칙으로 정한 AI 권고와 근거, 승인·반려·보완 요청, 팀장 → (예외 건) 재무, 낙관적 락, 결재 이력은 추가만(DB 트리거) |
+| 결재 문서 | 웹 | 결재가 끝나면 영수증·근거·결재란이 든 PDF(지문 SHA-256), 문서함 검색·합본 PDF·CSV |
 | 관리자 | 웹 | 감사 로그 조회(관리자), 문서함·일괄 출력(재무·관리자) |
-| 데모 보호 | 서버 | 1분 요청 제한, 하루 두뇌 호출 한도 (서버 여러 대면 Redis) |
+| 보호 | 서버 | 로그인 연속 실패 잠금, 1분 요청 제한, 하루 두뇌 호출 한도 (서버 여러 대면 Redis) |
 
 ## 구조
 
@@ -111,7 +111,7 @@ for f in auth/001_users auth/002_refresh_tokens; do
   docker compose exec -T db psql -U auth_user -d harnesstalk < infra/db/$f.sql
 done
 docker compose exec -T db psql -U messaging_user -d harnesstalk < infra/db/messaging/001_chat.sql
-for f in 001_agent 002_policy 003_claims 004_documents 005_document_exports 006_claim_details; do
+for f in 001_agent 002_policy 003_claims 004_documents 005_document_exports 006_claim_details 007_audit_append_only; do
   docker compose exec -T db psql -U agent_user -d harnesstalk < infra/db/agent/$f.sql
 done
 uv run python scripts/seed_users.py

@@ -53,6 +53,7 @@ def claim_out(c: dict[str, Any]) -> ClaimOut:
         cites=c.get("advice_cites", []),
         steps=steps,
         step=at.get(c["status"], 0),
+        doc_no="DOC-" + c["claim_no"][3:] if c["status"] in ("approved", "rejected") else "",
         fix_request=c.get("fix_request", ""),
     )
 
@@ -82,7 +83,9 @@ def _receipt_card(r: dict[str, Any], policy: ToolUse | None) -> Card:
         CardRow(
             label="날짜",
             value=r["date"],
-            badge="미래 날짜" if checked["format"] == "fail" else "",
+            badge="미래 날짜"
+            if checked["format"] == "fail"
+            else ("청구 기한 지남" if r["deadline"] else ""),
             tone="bad",
         ),
         CardRow(label="가맹점", value=r["merchant"]),
@@ -147,7 +150,17 @@ def pending_of(turn: TurnResult, ctx: CallContext) -> tuple[str, PendingOut | No
     labels, text, rows = ("확인하고 실행", "취소"), "아래 내용으로 실행할까요?", _plain(p.args)
     if p.tool in ("submit_claim", "request_exception"):
         exception = p.tool == "request_exception"
+        seen = turn.uses[-1].result.output if turn.uses else {}
         text, rows = _claim_text(exception), _claim_rows(p.args, ctx, exception)
+        if seen:
+            rows.insert(
+                0, CardRow(label="영수증", value=f"{seen['receipt_date']} · {seen['merchant']}")
+            )
+        if late := seen.get("deadline"):
+            text = (
+                "청구 기한이 지난 영수증이에요. 올릴 수는 있지만 반려될 수 있어요. 그래도 올릴까요?"
+            )
+            rows.append(CardRow(label="청구 기한", value=late, badge="기한 지남", tone="bad"))
         labels = ("예외 승인 요청" if exception else "제출", "취소")
     elif p.tool in DECIDE:
         word = DECIDE[p.tool]

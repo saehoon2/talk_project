@@ -67,3 +67,15 @@ def test_DB_일괄_출력_기록과_감사_로그_읽기() -> None:
         log.write(AuditRecord(f"r{n}", "kim", "employee", "t", 0, decision, "", {}))
     assert [r.request_id for r in log.recent(limit=2)] == ["r2", "r1"]
     assert [r.request_id for r in log.recent(decision="denied")] == ["r1"]
+
+
+def test_감사_로그는_DB에서도_고치거나_지울_수_없다() -> None:
+    assert DSN is not None
+    PostgresAuditLog(DSN).write(AuditRecord("r1", "kim", "employee", "t", 0, "denied", "", {}))
+    for sql in ("UPDATE audit_log SET decision = 'executed'", "DELETE FROM audit_log"):
+        with (
+            psycopg.connect(DSN) as conn,
+            pytest.raises(psycopg.errors.RaiseException, match="고치거나"),
+        ):
+            conn.execute(sql)
+    assert [r.decision for r in PostgresAuditLog(DSN).recent()] == ["denied"]

@@ -17,6 +17,7 @@
       <dt>금액</dt><dd>{{ "{:,}".format(chosen.amount) }}원{% if chosen.limit_text %} ({{ chosen.limit_text }}){% endif %}</dd>
       {% if chosen.merchant %}<dt>영수증</dt><dd>{{ chosen.receipt_date }} · {{ chosen.merchant }}</dd>{% endif %}
       {% if chosen.reason %}<dt>신청 사유</dt><dd>{{ chosen.reason }}</dd>{% endif %}</dl>
+    {% if chosen.has_receipt %}<p style="margin:12px 0 0"><a class="button" href="/claims/{{ chosen.claim_no }}/receipt" target="_blank" rel="noopener">영수증 원본 보기</a></p>{% endif %}
     <p class="sub" style="margin:14px 0 0">AI 검토 의견 {{ p.advice(chosen) }}</p>
     <div class="opinion"><ul>{% for r in chosen.advice_reasons %}<li>{{ r }}</li>{% endfor %}</ul>{{ p.cites(chosen.cites) }}</div>
     <p class="sub" style="margin:0">결재 흐름</p>{{ p.steps(chosen) }}

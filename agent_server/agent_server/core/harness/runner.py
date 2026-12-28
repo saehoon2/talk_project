@@ -56,16 +56,20 @@ class Harness:
             reason = f"역할 {ctx.role}은(는) 이 도구를 쓸 수 없음"
             return self._finish(ctx, tool, level, args, Decision.DENIED, reason)
         # 사전 검사: 어차피 막힐 일이면 사람에게 확인을 묻지 않고 이유부터 알린다
+        shown: dict[str, Any] = {}
         if spec.precheck is not None and not ctx.confirmed:
             try:
                 found = spec.precheck(parsed, ctx)
+                if not found and spec.preview is not None:
+                    shown = spec.preview(parsed, ctx)
             except Exception as exc:
                 reason = _reason("사전 검사 오류", exc)
                 return self._finish(ctx, tool, level, args, Decision.FAILED, reason)
             if found:
                 return self._finish(ctx, tool, level, args, Decision.DENIED, ", ".join(found))
         if level is Level.L2 and not ctx.confirmed:
-            return self._finish(ctx, tool, level, args, Decision.NEED_CONFIRM, "사용자 확인 필요")
+            reason = "사용자 확인 필요"
+            return self._finish(ctx, tool, level, args, Decision.NEED_CONFIRM, reason, shown)
         if level is Level.L3 and ctx.actor != "human":
             reason = "담당자 결정 사항: AI는 권고만 가능"
             return self._finish(ctx, tool, level, args, Decision.NEED_HUMAN, reason)
