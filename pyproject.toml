@@ -72,6 +72,7 @@ root_packages = [
     "agent_server",
     "web_portal",
 ]
+include_external_packages = true  # 밖에서 설치한 라이브러리도 검사한다
 
 [[tool.importlinter.contracts]]
 name = "shared는 다른 구성 요소를 모른다"
@@ -99,10 +100,39 @@ forbidden_modules = ["agent_server.slices", "agent_server.api", "agent_server.ma
 [[tool.importlinter.contracts]]
 name = "업무 슬라이스는 서로 import하지 않는다 (조립 지점 main.py가 잇는다)"
 type = "independence"
-modules = [
-    "agent_server.slices.demo",
-    "agent_server.slices.policy_qa",
-    "agent_server.slices.expense",
-    "agent_server.slices.approval",
-    "agent_server.slices.documents",
+modules = ["agent_server.slices.*"]  # 새 슬라이스 폴더도 저절로 들어간다
+
+[[tool.importlinter.contracts]]
+name = "코어와 슬라이스는 HTTP 창구를 모른다 (화면이 바뀌어도 업무는 그대로)"
+type = "forbidden"
+source_modules = ["agent_server.core", "agent_server.slices", "agent_server.policies"]
+forbidden_modules = ["fastapi", "starlette"]
+
+[[tool.importlinter.contracts]]
+name = "규정 원본은 업무 코드를 모른다 (누구나 읽지만 누구에게도 기대지 않는다)"
+type = "forbidden"
+source_modules = ["agent_server.policies"]
+forbidden_modules = ["agent_server.core", "agent_server.slices", "agent_server.present"]
+
+[[tool.importlinter.contracts]]
+name = "사람 간 메시지에는 AI가 끼지 않는다 (메시지 서버는 밖으로 요청하지 않는다)"
+type = "forbidden"
+source_modules = ["message_server"]
+forbidden_modules = ["httpx", "openai", "langchain", "langgraph"]
+
+[[tool.importlinter.contracts]]
+name = "웹 포털은 DB에 가지 않는다 (권한 검사는 데이터를 가진 서버가 한다)"
+type = "forbidden"
+source_modules = ["web_portal"]
+forbidden_modules = ["psycopg", "redis"]
+
+[[tool.importlinter.contracts]]
+name = "앱의 서버 창구는 화면을 모른다 (창 없이도 시험할 수 있다)"
+type = "forbidden"
+source_modules = [
+    "messenger_client.agent_client",
+    "messenger_client.auth_client",
+    "messenger_client.chat_http",
+    "messenger_client.session",
 ]
+forbidden_modules = ["PySide6"]
