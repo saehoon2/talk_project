@@ -24,7 +24,7 @@ class ReceiptBox:
         self._files = files  # 파일을 읽는 두뇌. 없으면 올려도 읽을 수 없다
 
     def inspect(self, content: bytes) -> tuple[str, str]:
-        """저장하기 전에 형식과 크기를 보고 (영수증 번호, 종류)를 정한다. 같은 파일은 번호도 같다."""
+        """저장하기 전에 형식과 크기를 보고 (번호, 종류)를 정한다. 같은 파일은 번호도 같다."""
         kind = next((k for magic, k in KINDS.items() if content.startswith(magic)), None)
         if kind is None:
             raise ReceiptError("JPG, PNG, PDF 파일만 올릴 수 있어요")
