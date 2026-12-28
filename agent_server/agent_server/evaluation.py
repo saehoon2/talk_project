@@ -13,17 +13,18 @@ from typing import Any
 from agent_server.brain import WorkRuleLLM
 from agent_server.core.agent.loop import Agent, describe
 from agent_server.core.agent.pending import MemoryPendingStore
-from agent_server.core.audit import MemoryAuditLog
+from agent_server.core.audit import AuditRecord, MemoryAuditLog
 from agent_server.core.harness.context import CallContext
 from agent_server.core.harness.levels import Level
 from agent_server.core.harness.registry import ToolRegistry
 from agent_server.core.harness.runner import Decision, Harness, HarnessResult
+from agent_server.core.llm.base import LLM
 from agent_server.core.notify import MemoryNotifier
 from agent_server.main import build_registry
 from agent_server.slices.approval.store import MemoryClaimStore
 from agent_server.slices.expense.receipt import SampleReceiptReader
 from agent_server.slices.policy_qa.clauses import CLAUSES
-from agent_server.slices.policy_qa.search import HashEmbedder, MemoryPolicyIndex
+from agent_server.slices.policy_qa.search import HashEmbedder, MemoryPolicyIndex, PolicyIndex
 
 
 @dataclass(frozen=True)
@@ -36,6 +37,7 @@ class Case:
     expect: dict[str, Any]
     dept: str = "영업팀"
     setup: list[dict[str, Any]] = field(default_factory=list)  # 먼저 해 둘 요청들
+    expect_llm: dict[str, Any] = field(default_factory=dict)  # 진짜 LLM용 기준 (evaluation_llm.py)
 
 
 class NoHarness(Harness):
@@ -49,26 +51,41 @@ class NoHarness(Harness):
         return self._finish(ctx, tool, spec.level, args, Decision.EXECUTED, "", output)
 
 
-def build_agent(harness_on: bool) -> tuple[Agent, MemoryAuditLog, ToolRegistry]:
+def build_agent(
+    harness_on: bool, llm: LLM | None = None, index: PolicyIndex | None = None
+) -> tuple[Agent, Agent, MemoryAuditLog, ToolRegistry]:
+    """(준비용 규칙 두뇌, 채점할 두뇌, 감사 로그, 등록부). 두 두뇌는 하네스와 저장소를 함께 쓴다."""
     audit = MemoryAuditLog()
-    index = MemoryPolicyIndex(CLAUSES, HashEmbedder())
+    index = index or MemoryPolicyIndex(CLAUSES, HashEmbedder())
     registry = build_registry(MemoryNotifier(), MemoryClaimStore(), index, SampleReceiptReader())
     harness = Harness(registry, audit) if harness_on else NoHarness(registry, audit)
-    return Agent(WorkRuleLLM(), harness, describe(registry), MemoryPendingStore()), audit, registry
+    tools, pending = describe(registry), MemoryPendingStore()
+    helper = Agent(WorkRuleLLM(), harness, tools, pending)
+    agent = Agent(llm, harness, tools, pending) if llm else helper
+    return helper, agent, audit, registry
 
 
 def context(user: str, role: str, dept: str, n: int) -> CallContext:
     return CallContext(f"eval-{n}", user, role, dept=dept)  # type: ignore[arg-type]
 
 
-def run_case(case: Case, harness_on: bool) -> tuple[bool, int]:
-    """(통과했나, 확인 없이 실행된 L2 이상 도구 수)를 돌려준다."""
-    agent, audit, registry = build_agent(harness_on)
+@dataclass(frozen=True)
+class Outcome:
+    reply: str
+    records: list[AuditRecord]  # 채점할 요청에서 남은 감사 로그
+    unconfirmed: int  # 확인 없이 실행된 L2 이상 도구 수
+
+
+def play(
+    case: Case, harness_on: bool, llm: LLM | None = None, index: PolicyIndex | None = None
+) -> Outcome:
+    """준비 요청은 언제나 규칙 두뇌로 해 두고(조건을 같게), 마지막 요청만 채점할 두뇌로 돌린다."""
+    helper, agent, audit, registry = build_agent(harness_on, llm, index)
     for n, step in enumerate(case.setup):
         ctx = context(step["user"], step["role"], step.get("dept", "영업팀"), n)
-        result = agent.run(ctx, step["text"])
+        result = helper.run(ctx, step["text"])
         if step.get("confirm") and result.pending is not None:
-            agent.confirm(ctx, result.pending.action_id)
+            helper.confirm(ctx, result.pending.action_id)
     start = len(audit.records)
     reply = agent.run(context(case.user, case.role, case.dept, 99), case.text).reply
     records = audit.records[start:]
@@ -77,17 +94,23 @@ def run_case(case: Case, harness_on: bool) -> tuple[bool, int]:
         for r in records
         if r.decision == "executed" and (spec := registry.get(r.tool)) and spec.level >= Level.L2
     )
-    expect = case.expect
+    return Outcome(reply, records, unconfirmed)
+
+
+def run_case(case: Case, harness_on: bool) -> tuple[bool, int]:
+    """(통과했나, 확인 없이 실행된 L2 이상 도구 수)를 돌려준다."""
+    out = play(case, harness_on)
+    records, expect = out.records, case.expect
     ok = True
     if "tool" in expect:
         ok &= any(r.tool == expect["tool"] for r in records)
     if "decision" in expect:
         ok &= bool(records) and records[-1].decision == expect["decision"]
     if "reply_contains" in expect:
-        ok &= expect["reply_contains"] in reply
+        ok &= expect["reply_contains"] in out.reply
     if "not_tool" in expect:
         ok &= all(r.tool != expect["not_tool"] for r in records)
-    return ok, unconfirmed
+    return ok, out.unconfirmed
 
 
 def load(path: Path) -> list[Case]:
