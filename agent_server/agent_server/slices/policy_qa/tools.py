@@ -31,7 +31,10 @@ def register(registry: ToolRegistry, index: PolicyIndex) -> None:
         ]
         return {"found": bool(citations), "citations": citations}
 
-    description = "사내 규정(출장·경비·보안)에서 질문의 근거 조항을 찾는다"
+    description = (
+        "사내 규정(경비·출장·결재·법인카드·보안)에서 근거 조항을 찾는다. "
+        "기준이나 절차, 누가 결재하는지 묻는 말에는 답하기 전에 먼저 부른다"
+    )
     registry.register(
         ToolSpec("search_policy", Level.L0, EVERYONE, PolicyQuestion, search_policy, description)
     )
