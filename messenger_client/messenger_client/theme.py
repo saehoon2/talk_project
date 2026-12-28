@@ -42,6 +42,15 @@ QListWidget::item {{ border-bottom: 1px solid {LINE}; }}
 QListWidget::item:selected {{ background: {BLUE_BG}; }}
 QLineEdit {{ background: {PAPER}; border: 1px solid #cbc8be; border-radius: 10px;
     padding: 9px 12px; selection-background-color: {BLUE_LINE}; }}
+QComboBox {{ background: {PAPER}; border: 1px solid #cbc8be; border-radius: 10px;
+    padding: 7px 12px; }}
+QComboBox:focus {{ border-color: {BLUE_LINE}; }}
+QComboBox::drop-down {{ border: none; width: 28px; }}
+QComboBox QAbstractItemView {{ background: {PAPER}; border: 1px solid {LINE};
+    selection-background-color: {BLUE_BG}; selection-color: {INK}; }}
+QFrame#person:hover {{ background: #f6f4ee; }}
+QFrame#person {{ background: {PAPER}; border: 1px solid #cfccc1; border-radius: 13px; }}
+QFrame#person:focus {{ border-color: {BLUE_LINE}; }}
 QLineEdit:focus {{ border-color: {BLUE_LINE}; }}
 QPushButton {{ background: {PAPER}; border: 1px solid #c4c1b7; border-radius: 10px;
     padding: 7px 15px; }}
@@ -89,6 +98,7 @@ PATHS = {  # 24×24 칸에 그린 선 아이콘
     "doc": '<path d="M7 3h7l4 4v14H7zM14 3v4h4M10 12h5M10 16h5"/>',
     "clip": '<path d="M20 11l-8.5 8.5a5 5 0 01-7-7L13 4a3.3 3.3 0 014.7 4.7'
     'l-8.5 8.5a1.7 1.7 0 01-2.4-2.4L14 7.5"/>',
+    "down": '<path d="M7 10l5 5 5-5"/>',
     "bell": '<path d="M6 16V11a6 6 0 0112 0v5l1.5 2h-15zM10 21h4"/>',
     "warn": '<path d="M12 4l9 16H3zM12 10v4M12 17v.5"/>',
 }

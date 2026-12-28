@@ -1,7 +1,9 @@
 """로그인 뒤 큰 창: 왼쪽 메뉴(메시지 · 업무도우미 · 조직도 · 설정)와 오른쪽 화면, 알림 창."""
 
-from PySide6.QtCore import QSize, Qt, QTimer
-from PySide6.QtGui import QResizeEvent
+from collections.abc import Callable
+
+from PySide6.QtCore import QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QKeyEvent, QMouseEvent, QResizeEvent
 from PySide6.QtWidgets import (
     QButtonGroup,
     QFrame,
@@ -20,6 +22,7 @@ from messenger_client import theme
 from messenger_client.assistant_tab import AssistantTab
 from messenger_client.chat_window import ChatWindow
 from messenger_client.home_window import ROLE_NAMES
+from messenger_client.people_search import MAX_ROWS, PeopleFilter
 from messenger_client.widgets import (
     Avatar,
     Stream,
@@ -75,31 +78,89 @@ class Toast(QFrame):
         self._timer.start(TOAST_MS)
 
 
-def people_page(people: list[UserSummary]) -> QWidget:
-    """조직도: 부서별 사람 목록."""
-    page = QWidget()
-    page.setObjectName("ground")
-    page.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
-    box = QVBoxLayout(page)
-    box.setContentsMargins(0, 0, 0, 0)
-    top, _, _ = header("조직도", f"우리회사 · {len(people)}명", None)
-    box.addWidget(top)
-    flow = Stream()
-    flow.reset(follow=False)
-    for dept in dict.fromkeys(p.dept for p in people):
-        flow.add(label(dept, "title"))
-        for person in (p for p in people if p.dept == dept):
-            card = QFrame()
-            card.setObjectName("claim")
-            card.setFixedWidth(420)
-            inner = QVBoxLayout(card)
-            inner.setContentsMargins(0, 0, 0, 0)
-            role = ROLE_NAMES[person.role]
-            note = f"아이디 {person.username}"
-            inner.addWidget(list_row(Avatar(person.display_name), person.display_name, role, note))
-            flow.add(card)
-    box.addWidget(flow, 1)
-    return page
+class PersonCard(QFrame):
+    """조직도의 한 사람. 누르면 대화를 연다."""
+
+    def __init__(self, person: UserSummary, on_pick: Callable[[str], None] | None) -> None:
+        super().__init__()
+        self.username = person.username
+        self._on_pick = on_pick
+        self.setObjectName("person" if on_pick else "claim")
+        self.setFixedWidth(420)
+        box = QVBoxLayout(self)
+        box.setContentsMargins(0, 0, 0, 0)
+        note = f"아이디 {person.username}" + (" · 눌러서 대화하기" if on_pick else " · 나")
+        role = ROLE_NAMES[person.role]
+        box.addWidget(list_row(Avatar(person.display_name), person.display_name, role, note))
+        if on_pick:
+            self.setCursor(Qt.CursorShape.PointingHandCursor)
+            self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+            self.setAccessibleName(f"{person.display_name}, {person.dept}, 대화하기")
+
+    def mouseReleaseEvent(self, event: QMouseEvent) -> None:
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._pick()
+
+    def keyPressEvent(self, event: QKeyEvent) -> None:
+        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space):
+            self._pick()
+        else:
+            super().keyPressEvent(event)
+
+    def _pick(self) -> None:
+        if self._on_pick:
+            self._on_pick(self.username)
+
+
+class Directory(QWidget):
+    """조직도: 부서별 사람 목록과 찾기."""
+
+    picked = Signal(str)  # 대화할 사람
+
+    def __init__(self, me: MeResponse) -> None:
+        super().__init__()
+        self._me = me.username
+        self._people: list[UserSummary] = []
+        self.setObjectName("ground")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        box = QVBoxLayout(self)
+        box.setContentsMargins(0, 0, 0, 0)
+        box.setSpacing(0)
+        top, _, self.about = header("조직도", "우리회사", None)
+        self.filter = PeopleFilter()
+        self.filter.setFixedWidth(444)
+        self.filter.changed.connect(self._render)
+        self.found = label("", "faint")
+        self.found.setContentsMargins(22, 0, 22, 4)
+        self.flow = Stream()
+        self.cards: list[PersonCard] = []
+        box.addWidget(top)
+        box.addWidget(self.filter)
+        box.addWidget(self.found)
+        box.addWidget(self.flow, 1)
+
+    def set_people(self, people: list[UserSummary]) -> None:
+        self._people = sorted(people, key=lambda p: (p.dept, p.role != "team_lead", p.display_name))
+        self.about.setText(f"우리회사 · {len(people):,}명")
+        self.filter.set_people(people)
+        self._render()
+
+    def _render(self) -> None:
+        self.flow.reset(follow=False)
+        self.cards = []
+        chosen = self.filter.pick(self._people)
+        dept = None
+        for person in chosen[:MAX_ROWS]:
+            if person.dept != dept:
+                dept = person.dept
+                self.flow.add(label(dept, "title"))
+            card = PersonCard(person, None if person.username == self._me else self.picked.emit)
+            self.cards.append(card)
+            self.flow.add(card)
+        text = f"{len(chosen):,}명" if chosen else "찾는 사람이 없어요"
+        if len(chosen) > MAX_ROWS:
+            text += f" 중 {MAX_ROWS}명만 보여요. 검색하거나 부서를 골라 좁혀 보세요"
+        self.found.setText(text)
 
 
 def settings_page(me: MeResponse) -> QWidget:
@@ -137,8 +198,8 @@ class MainWindow(QWidget):
         self.resize(1120, 760)
         self.setMinimumSize(1000, 600)
         self.stack = QStackedWidget()
-        self._directory = QWidget()
-        for page in (chat, assistant, self._directory, settings_page(me)):
+        self.directory = Directory(me)
+        for page in (chat, assistant, self.directory, settings_page(me)):
             self.stack.addWidget(page)
 
         nav = QFrame()
@@ -172,7 +233,8 @@ class MainWindow(QWidget):
         layout.addWidget(self.stack, 1)
         self.toast = Toast(self, self)
         chat.unread_changed.connect(lambda n: self._badge(0, n))
-        chat.people_loaded.connect(self._show_directory)
+        chat.people_loaded.connect(self.directory.set_people)
+        self.directory.picked.connect(self._talk_to)
         assistant.notified.connect(self._notice)
         self.go(0)
 
@@ -211,13 +273,10 @@ class MainWindow(QWidget):
             made.show()
             self._badges[index] = made
 
-    def _show_directory(self, people: list[UserSummary]) -> None:
-        page = people_page(people)
-        at = self.stack.indexOf(self._directory)
-        self.stack.removeWidget(self._directory)
-        self.stack.insertWidget(at, page)
-        self._directory = page
-        self.stack.setCurrentIndex(self.menu.checkedId())
+    def _talk_to(self, username: str) -> None:
+        self.go(0)
+        self.chat.open_peer(username)
+        self.chat.input.setFocus()
 
     def _place_toast(self) -> None:
         self.toast.move(

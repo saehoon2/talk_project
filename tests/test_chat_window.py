@@ -79,7 +79,7 @@ def test_사람_목록에_접속_표시와_안_읽은_수가_보인다(qtbot: Qt
     qtbot.waitUntil(lambda: want in spoken(window), timeout=3000)
     assert "박지호, 재무, 재무팀, 접속 안 함" in spoken(window)
     window.handle_event(PresenceEvent(username="lee", online=False))
-    assert "접속 안 함" in spoken(window)[0]
+    qtbot.waitUntil(lambda: "접속 안 함" in spoken(window)[0], timeout=3000)
 
 
 def test_대화를_열면_이전_대화를_보여_주고_읽음_처리한다(qtbot: QtBot) -> None:
@@ -116,3 +116,22 @@ def test_열지_않은_대화에_온_메시지는_안_읽은_수가_는다(qtbot
     qtbot.waitUntil(lambda: spoken(window)[0].endswith("1개"), timeout=3000)
     window.handle_event(MessageEvent(message=message(3, "lee", "급한 건입니다")))
     assert spoken(window)[0].endswith("2개")
+
+
+def test_사람을_검색해_Enter로_대화를_열고_안_읽은_수는_그대로다(qtbot: QtBot) -> None:
+    window, _ = make_window(qtbot)
+    qtbot.waitUntil(lambda: spoken(window)[0].endswith("1개"), timeout=3000)
+    counts: list[int] = []
+    window.unread_changed.connect(counts.append)
+    window.filter.search.setText("ㅂㅈㅎ")
+    assert [s.split(",")[0] for s in spoken(window)] == ["박지호"]
+    assert window.found.text() == "1명 찾음"
+    assert counts[-1] == 1  # 검색으로 가려져도 안 읽은 메시지는 센다
+    window.filter.search.returnPressed.emit()
+    assert window.title.text() == "박지호"
+    window.filter.search.setText("없는사람")
+    assert (window.people.count(), window.found.text()) == (0, "찾는 사람이 없어요")
+    window.filter.search.clear()
+    assert spoken(window)[0].startswith("이서연")  # 최근에 대화한 사람이 위
+    window.filter.depts.setCurrentIndex(window.filter.depts.findData("재무팀"))
+    assert [s.split(",")[0] for s in spoken(window)] == ["박지호"]

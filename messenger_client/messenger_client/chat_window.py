@@ -3,7 +3,7 @@
 from collections.abc import Callable
 from typing import Protocol
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -30,6 +30,7 @@ from shared.chat import (
 from messenger_client.background import run_in_background
 from messenger_client.chat_connection import OfflineError
 from messenger_client.home_window import ROLE_NAMES
+from messenger_client.people_search import MAX_ROWS, PeopleFilter
 from messenger_client.widgets import (
     ROW_SIZE,
     Avatar,
@@ -80,6 +81,14 @@ class ChatWindow(QWidget):
         self._peer_read_up_to: dict[int, int] = {}  # 대화 번호 → 상대가 읽은 위치
 
         self.setWindowTitle(f"하네스톡 — {me.display_name} ({ROLE_NAMES[me.role]} · {me.dept})")
+        self._redraw = QTimer(self)
+        self._redraw.setSingleShot(True)
+        self._redraw.setInterval(300)
+        self._redraw.timeout.connect(self._render_people)
+        self.filter = PeopleFilter()
+        self.found = label("", "faint")
+        self.found.setContentsMargins(16, 0, 16, 6)
+        self.found.hide()
         self.people = QListWidget()
         self.people.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.face = QHBoxLayout()
@@ -101,7 +110,9 @@ class ChatWindow(QWidget):
         left.setSpacing(0)
         head, _, _ = header("대화", "사람 간 메시지", None)
         left.addWidget(head)
-        left.addWidget(self.people)
+        left.addWidget(self.filter)
+        left.addWidget(self.found)
+        left.addWidget(self.people, 1)
         self.status.setContentsMargins(16, 4, 16, 4)
         left.addWidget(self.status)
 
@@ -135,6 +146,8 @@ class ChatWindow(QWidget):
         layout.addLayout(right, 1)
 
         self.people.itemClicked.connect(self._open_conversation)
+        self.filter.changed.connect(self._render_people)
+        self.filter.entered.connect(self._open_first)
         self.more_button.clicked.connect(self._load_older)
         self.send_button.clicked.connect(self._send)
         self.input.returnPressed.connect(self._send)
@@ -143,6 +156,7 @@ class ChatWindow(QWidget):
     # ── 서버에서 받아 오기 ─────────────────────────
     def _on_people(self, people: list[UserSummary]) -> None:
         self._people = [p for p in people if p.username != self._me]
+        self.filter.set_people(self._people)
         self.people_loaded.emit(people)
         self.refresh_conversations()
 
@@ -156,7 +170,15 @@ class ChatWindow(QWidget):
             self._load_latest()
 
     def _open_conversation(self, item: QListWidgetItem) -> None:
-        self._peer = item.data(PEER)
+        self.open_peer(item.data(PEER))
+
+    def _open_first(self) -> None:
+        if self.filter.active and self.people.count():
+            self._open_conversation(self.people.item(0))
+
+    def open_peer(self, username: str) -> None:
+        """이 사람과의 대화를 연다. 조직도에서 사람을 눌렀을 때도 쓴다."""
+        self._peer = username
         self._render_header()
         self._shown = []
         self._render_messages()
@@ -225,7 +247,7 @@ class ChatWindow(QWidget):
                     self._online.add(event.username)
                 else:
                     self._online.discard(event.username)
-                self._render_people()
+                self._redraw.start()  # 여러 명이 한꺼번에 접속해도 한 번만 그린다
             case MessageEvent():
                 self._on_message(event.message)
             case ReadReceiptEvent():
@@ -259,12 +281,12 @@ class ChatWindow(QWidget):
 
     def _render_people(self) -> None:
         self.people.clear()
-        total = 0
-        for person in self._people:
+        total = sum(c.unread for c in self._conversations.values() if self._known(c.peer))
+        chosen = sorted(self.filter.pick(self._people), key=self._order)
+        for person in chosen[:MAX_ROWS]:
             conversation = self._conversations.get(person.username)
             unread = conversation.unread if conversation else 0
             last = conversation.last_message if conversation else None
-            total += unread
             online = person.username in self._online
             title = " 팀장" if person.role == "team_lead" else ""
             name = person.display_name + title
@@ -279,7 +301,28 @@ class ChatWindow(QWidget):
             if person.username == self._peer:
                 item.setSelected(True)
         self.unread_changed.emit(total)
+        self._render_found(len(chosen))
         self._render_header()
+
+    def _known(self, username: str) -> bool:
+        return any(p.username == username for p in self._people)
+
+    def _order(self, person: UserSummary) -> tuple[float, str]:
+        """최근에 대화한 사람이 위, 대화한 적 없는 사람은 이름 순서."""
+        conversation = self._conversations.get(person.username)
+        last = conversation.last_message if conversation else None
+        return (-last.sent_at.timestamp() if last else 0.0, person.display_name)
+
+    def _render_found(self, count: int) -> None:
+        text = ""
+        if not count and self._people:
+            text = "찾는 사람이 없어요"
+        elif count > MAX_ROWS:
+            text = f"{count:,}명 중 {MAX_ROWS}명만 보여요. 검색해서 좁혀 보세요"
+        elif self.filter.active:
+            text = f"{count}명 찾음"
+        self.found.setText(text)
+        self.found.setVisible(bool(text))
 
     def _render_header(self) -> None:
         person = next((p for p in self._people if p.username == self._peer), None)
