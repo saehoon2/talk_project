@@ -30,11 +30,11 @@
 
 - Redis 7 서버로 요청 제한(1분 3번): 200 세 번 뒤 429, 열쇠는 1분 뒤 사라지게 설정됨
 - OpenAI: 임베딩 검색, 연습용 영수증 그림 판독, 업무도우미 대화
+- OpenAI 두뇌로 정답 세트 평가 → docs/evaluation-llm.md
 - compose.prod.yml과 Caddyfile의 문법 검사
 
 ## 아직 확인하지 못한 것
 
-- OpenAI 두뇌로 평가 다시 재기(평가 실행기는 규칙 두뇌로 고정되어 있음)
 - compose.prod.yml로 서버 전체 띄우기, 실제 서버·도메인·HTTPS 인증서
 - Windows 실행 파일(.exe): 서명 없는 PyInstaller를 Windows 스마트 앱 컨트롤이 막아 만들지 못함. 같은 설정으로 Linux 빌드는 성공
 

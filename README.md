@@ -60,10 +60,11 @@ uv run harnesstalk                                                    # 데스�
 ```bash
 make check        # ruff · mypy · import-linter · pytest (DB 시험은 HTK_TEST_*_DSN이 있을 때)
 make eval         # 정답 세트 16문항: 하네스 켬/끔 비교
+uv run python -m agent_server.evaluation_llm   # 같은 문항을 진짜 LLM으로 (OPENAI_API_KEY 필요, 요금 발생)
 make experiment   # 비교 실험 → docs/experiment-1.md
 uv run python scripts/load_test.py --users 20 --seconds 10
 ```
-결과 숫자는 `docs/checkpoint-2.md`(v1 완료 점검)와 `docs/experiment-1.md`에 있다.
+결과 숫자는 `docs/checkpoint-2.md`(v1 완료 점검)와 `docs/experiment-1.md`, 진짜 LLM 평가는 `docs/evaluation-llm.md`에 있다.
 
 ## 배포
 `deploy/`(Dockerfile · compose.prod.yml · Caddyfile · .env.prod.example). EC2 한 대, 밖으로 열린 문은 Caddy(80·443)뿐. 올리기 전 `uv run python scripts/check_deploy.py`.
