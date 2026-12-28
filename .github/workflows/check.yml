@@ -33,6 +33,8 @@ jobs:
       HTK_TEST_AGENT_DSN: postgresql://agent_user:ci-only-agent@127.0.0.1:5432/harnesstalk
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0  # PR 크기를 재려면 갈라진 곳까지의 이력이 필요하다
       - uses: astral-sh/setup-uv@v10.4.2
       - name: 화면 라이브러리와 한글 글꼴
         run: |
@@ -49,5 +51,10 @@ jobs:
           MESSAGING_DB_PASSWORD: ci-only-messaging
           AGENT_DB_PASSWORD: ci-only-agent
       - run: uv sync --frozen
+      - name: PR 크기와 범위 요약
+        if: github.event_name == 'pull_request'
+        run: uv run python scripts/pr_stats.py "$BASE" >> "$GITHUB_STEP_SUMMARY"
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
       - run: make check
       - run: make eval
