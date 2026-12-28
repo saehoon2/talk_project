@@ -1,8 +1,10 @@
 """WebSocket 채팅 시험. TestClient로 네트워크 없이 여러 연결을 동시에 연다."""
 
+import time
 from collections.abc import Callable
 
 import pytest
+from auth_service.tokens import ACCESS_TTL_SECONDS, issue_access_token
 from fastapi.testclient import TestClient
 from starlette.testclient import WebSocketTestSession
 from starlette.websockets import WebSocketDisconnect
@@ -105,3 +107,13 @@ def test_잘못된_요청에는_error로_답하고_연결은_유지한다(
         assert kim.receive_json()["detail"] == "자기 자신에게는 보낼 수 없습니다"
         kim.send_json({"type": "read", "conversation_id": 999, "up_to": 1})
         assert kim.receive_json()["detail"] == "참여하지 않은 대화입니다"
+
+
+def test_토큰이_끝나면_연결도_끊는다(message_http: TestClient, private_key: bytes) -> None:
+    almost_over = int(time.time()) - ACCESS_TTL_SECONDS + 1
+    token = issue_access_token("kim", "employee", "영업팀", private_key, now=almost_over)
+    with message_http.websocket_connect("/ws") as socket:
+        login(socket, token)
+        with pytest.raises(WebSocketDisconnect) as closed:
+            socket.receive_json()
+    assert closed.value.code == 4401

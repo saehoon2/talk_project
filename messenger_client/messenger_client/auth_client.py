@@ -11,6 +11,10 @@ class LoginError(Exception):
     """사용자에게 그대로 보여 줄 수 있는 실패 이유."""
 
 
+class AuthOfflineError(LoginError):
+    """인증 서버가 잠깐 답하지 못함. 로그인이 끝난 것은 아니므로 나중에 다시 해 볼 수 있다."""
+
+
 class AuthClient:
     def __init__(self, http: httpx.Client) -> None:
         self._http = http  # 서버 주소(base_url)와 제한 시간(timeout)은 만든 쪽이 정한다
@@ -52,9 +56,11 @@ class AuthClient:
         try:
             resp = self._http.request(method, url, json=json, headers=headers)
         except httpx.TransportError as exc:  # 서버가 꺼져 있음, 시간 초과 등
-            raise LoginError("서버에 연결할 수 없습니다") from exc
+            raise AuthOfflineError("서버에 연결할 수 없습니다") from exc
         if resp.status_code == 401:
             raise LoginError(resp.json()["detail"])
+        if resp.status_code >= 500:
+            raise AuthOfflineError(f"서버 오류가 발생했습니다 ({resp.status_code})")
         if resp.is_error:
             raise LoginError(f"서버 오류가 발생했습니다 ({resp.status_code})")
         return resp

@@ -52,10 +52,13 @@ class FakeAgent:
         self.asked: list[tuple[str, str | None]] = []
         self.confirmed: list[str] = []
         self.rejected: list[str] = []
+        self.down = False
         self.decided: list[tuple[str, str, str]] = []
 
     def chat(self, text: str, receipt_id: str | None = None) -> ChatReply:
         self.asked.append((text, receipt_id))
+        if self.down:
+            raise OSError("업무도우미 서버에 연결할 수 없습니다")
         if "청구" in text:
             rows = [CardRow(label="사유", value="행사 기간이라 방이 없었어")]
             pending = PendingOut(
@@ -272,3 +275,18 @@ def test_업무도우미_알림이_오면_알림_창이_뜨고_결재함으로_�
     assert window.stack.currentIndex() == 1
     assert tab.keys[tab.menu.currentRow()] == "inbox"
     assert window.toast.isHidden()
+
+
+def test_보내지_못하면_쓴_말과_영수증을_되돌려_준다(qtbot: QtBot, tmp_path: Path) -> None:
+    tab, agent = make_tab(qtbot)
+    photo = tmp_path / "영수증.png"
+    photo.write_bytes(b"png")
+    tab.expense.attach(photo)
+    qtbot.waitUntil(lambda: tab.expense.attached.count() > 0, timeout=3000)
+    agent.down = True
+    ask(tab, "18만 원 확인해 줘")
+    qtbot.waitUntil(lambda: tab.expense.input.text() == "18만 원 확인해 줘", timeout=3000)
+    agent.down = False
+    tab.expense.input.returnPressed.emit()
+    qtbot.waitUntil(lambda: len(agent.asked) == 2, timeout=3000)
+    assert agent.asked[0] == agent.asked[1] == ("18만 원 확인해 줘", "r-abc123")

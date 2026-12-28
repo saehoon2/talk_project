@@ -12,7 +12,7 @@ from auth_service.tokens import issue_access_token
 from fastapi.testclient import TestClient
 from message_server.api import create_app
 from message_server.store import MemoryChatStore
-from messenger_client.auth_client import AuthClient
+from messenger_client.auth_client import AuthClient, AuthOfflineError
 from messenger_client.chat_connection import ChatConnection, OfflineError
 from messenger_client.session import Session
 from pytestqt.qtbot import QtBot
@@ -86,3 +86,34 @@ def test_서버가_꺼져_있으면_기다렸다_다시_시도한다고_알린�
     started = time.monotonic()
     connection.stop()  # 기다리는 중이어도 바로 멈춘다
     assert time.monotonic() - started < 0.5
+
+
+class DownAuth(AuthClient):
+    """처음 몇 번은 답하지 못하는 인증 서버."""
+
+    def __init__(self, http: TestClient, failures: int) -> None:
+        super().__init__(http)
+        self.failures = failures
+
+    def refresh(self, refresh_token: str) -> TokenResponse:
+        if self.failures:
+            self.failures -= 1
+            raise AuthOfflineError("서버에 연결할 수 없습니다")
+        return super().refresh(refresh_token)
+
+
+def test_갱신할_때_인증_서버가_잠깐_꺼져도_기다렸다_다시_붙는다(
+    qtbot: QtBot, live_ws: str, auth_http: TestClient, private_key: bytes
+) -> None:
+    auth = DownAuth(auth_http, failures=1)
+    tokens = auth.login("kim", DEMO_PASSWORD)
+    expired = issue_access_token("kim", "employee", "영업팀", private_key, now=1_000_000)
+    stale = TokenResponse(access_token=expired, expires_in=900, refresh_token=tokens.refresh_token)
+    connection = ChatConnection(live_ws, Session(auth, stale, auth.me(tokens.access_token)))
+    said: list[str] = []
+    connection.status_changed.connect(said.append)
+    with qtbot.waitSignal(connection.event_received, timeout=6000) as ready:
+        connection.start()
+    assert isinstance(ready.args[0], ReadyEvent)
+    assert said[0] == "연결이 끊겼습니다 · 1초 뒤 다시 연결합니다"
+    connection.stop()

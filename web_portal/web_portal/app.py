@@ -4,22 +4,29 @@ HTML은 서버가 템플릿(Jinja2)으로 만들고, 브라우저의 HTMX가 폼
 토큰은 HttpOnly 쿠키에 둔다 — 브라우저의 자바스크립트가 읽을 수 없다.
 """
 
+import contextlib
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, Literal
 from urllib.parse import quote, urlencode
 
 from fastapi import FastAPI, File, Form, Query, Request, Response, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from shared.admin_api import DocumentQuery
+from shared.auth_api import TokenResponse
 from shared.claims import APPROVER_ROLES, TokenClaims
 
 from web_portal.backend import Backend, BackendError
+from web_portal.renewal import Renewer
 from web_portal.security import InvalidTokenError, verify_access_token
 
 TEMPLATES = Jinja2Templates(directory=Path(__file__).parent / "templates")
 COOKIE = "htk_token"
+REFRESH_COOKIE = "htk_refresh"
+NO_RENEWAL = {"/health", "/login", "/logout"}  # 로그인이 필요 없는 주소
 ROLE_NAMES = {"employee": "직원", "team_lead": "팀장", "finance": "재무", "admin": "관리자"}
 ADMIN_ONLY = {"admin"}
 DOCUMENT_ROLES = {"finance", "admin"}
@@ -36,13 +43,46 @@ class Viewer:
 
 def create_app(backend: Backend, public_key_pem: bytes, secure_cookie: bool = False) -> FastAPI:
     app = FastAPI(title="하네스톡 웹")
+    renewer = Renewer(backend.refresh)
 
     def viewer(request: Request) -> Viewer | None:
-        token = request.cookies.get(COOKIE, "")
+        token = getattr(request.state, "token", "") or request.cookies.get(COOKIE, "")
         try:
             return Viewer(token, verify_access_token(token, public_key_pem))
         except InvalidTokenError:  # 쿠키가 없거나, 위조됐거나, 15분이 지나 만료됨
             return None
+
+    def keep_tokens(response: Response, tokens: TokenResponse) -> None:
+        """토큰 둘을 쿠키에 담는다. 리프레시 쿠키는 브라우저를 닫으면 사라진다."""
+        lives = [
+            (COOKIE, tokens.access_token, tokens.expires_in),
+            (REFRESH_COOKIE, tokens.refresh_token, None),
+        ]
+        for name, value, max_age in lives:
+            response.set_cookie(
+                name,
+                value,
+                max_age=max_age,
+                httponly=True,  # 자바스크립트가 읽지 못하게 (토큰을 훔쳐 가는 스크립트 방지)
+                samesite="lax",  # 다른 사이트에서 보낸 POST에는 쿠키를 붙이지 않음
+                secure=secure_cookie,  # 배포(HTTPS)에서는 True: 암호화된 연결에서만 보냄
+            )
+
+    @app.middleware("http")
+    async def stay_signed_in(
+        request: Request, call_next: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
+        """토큰이 끝났으면 요청을 처리하기 전에 새로 받는다. 쓰던 사람은 끊긴 줄 모른다."""
+        tokens = None
+        refresh_token = request.cookies.get(REFRESH_COOKIE, "")
+        if refresh_token and request.url.path not in NO_RENEWAL and viewer(request) is None:
+            tokens = await run_in_threadpool(renewer.renew, refresh_token)
+            if tokens is not None:
+                request.state.token = tokens.access_token
+        response = await call_next(request)
+        if tokens is not None:
+            keep_tokens(response, tokens)
+        return response
 
     def page(request: Request, name: str, who: Viewer | None, **values: object) -> HTMLResponse:
         context = {"me": who.claims if who else None, "role_names": ROLE_NAMES, **values}
@@ -95,20 +135,17 @@ def create_app(backend: Backend, public_key_pem: bytes, secure_cookie: bool = Fa
             reply.status_code = 401
             return reply
         redirect = RedirectResponse("/chat", status_code=303)
-        redirect.set_cookie(
-            COOKIE,
-            tokens.access_token,
-            max_age=tokens.expires_in,
-            httponly=True,  # 자바스크립트가 읽지 못하게 (토큰을 훔쳐 가는 스크립트 방지)
-            samesite="lax",  # 다른 사이트에서 보낸 POST에는 쿠키를 붙이지 않음
-            secure=secure_cookie,  # 배포(HTTPS)에서는 True: 암호화된 연결에서만 보냄
-        )
+        keep_tokens(redirect, tokens)
         return redirect
 
     @app.post("/logout")
-    def logout() -> RedirectResponse:
+    def logout(request: Request) -> RedirectResponse:
+        if refresh_token := request.cookies.get(REFRESH_COOKIE):
+            with contextlib.suppress(BackendError):  # 인증 서버가 꺼져 있어도 쿠키는 지운다
+                backend.logout(refresh_token)
         redirect = to_login("로그아웃했어요")
         redirect.delete_cookie(COOKIE)
+        redirect.delete_cookie(REFRESH_COOKIE)
         return redirect
 
     @app.get("/chat", response_model=None)

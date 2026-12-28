@@ -26,8 +26,10 @@ from agent_server.slices.policy_qa.search import HashEmbedder, MemoryPolicyIndex
 from agent_server.work_api import create_work_router
 from fastapi.testclient import TestClient
 from PIL import Image
+from shared.auth_api import TokenResponse
 from web_portal.app import create_app
-from web_portal.backend import Backend
+from web_portal.backend import Backend, BackendError
+from web_portal.renewal import Renewer
 
 
 def small_png() -> bytes:
@@ -185,3 +187,47 @@ def test_업무도우미가_꺼져_있으면_오류_대신_이유를_보여_준�
         page = portal.get(path)
         assert page.status_code == 503 and "서버에 연결할 수 없습니다" in page.text
     assert portal.get("/chat").status_code == 200  # 대화 화면은 그대로 열린다
+
+
+def test_토큰이_끝나도_쓰던_화면이_이어지고_로그아웃하면_끝난다(portal: TestClient) -> None:
+    login(portal, "kim")
+    first = portal.cookies["htk_refresh"]
+    portal.cookies.delete("htk_token")  # 15분이 지나 브라우저가 지운 상황
+    page = portal.get("/claims", follow_redirects=False)
+    assert page.status_code == 200
+    made = page.headers.get_list("set-cookie")
+    assert [c.split("=")[0] for c in made] == ["htk_token", "htk_refresh"]
+    assert all("HttpOnly" in c for c in made)
+    latest = portal.cookies["htk_refresh"]
+    assert latest != first  # 한 번 쓴 리프레시 토큰은 버린다
+
+    portal.post("/logout")
+    assert "htk_refresh" not in portal.cookies
+    portal.cookies.set("htk_refresh", latest)  # 훔쳐 둔 쿠키로도 되살릴 수 없다
+    assert portal.get("/claims", follow_redirects=False).headers["location"] == "/login"
+
+
+def test_연장은_동시에_와도_한_번만_하고_실패하면_포기한다() -> None:
+    now, asked = [0.0], []
+
+    def refresh(token: str) -> TokenResponse:
+        asked.append(token)
+        if token == "bad":
+            raise BackendError("다시 로그인해 주세요", 401)
+        return TokenResponse(access_token="new", expires_in=900, refresh_token="next")
+
+    renewer = Renewer(refresh, clock=lambda: now[0])
+    assert renewer.renew("old") == renewer.renew("old")
+    assert asked == ["old"]
+    now[0] = 31.0
+    renewer.renew("old")
+    assert asked == ["old", "old"]
+    assert renewer.renew("bad") is None
+
+
+def test_관리자도_결재함을_본다(portal: TestClient) -> None:
+    login(portal, "choi")
+    page = portal.get("/inbox")
+    assert page.status_code == 200 and "결재함" in page.text
+    login(portal, "kim")
+    assert "결재함</a>" not in portal.get("/chat").text

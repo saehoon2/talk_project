@@ -17,7 +17,7 @@ from shared.agent_api import (
     PolicyOut,
     ReceiptOut,
 )
-from shared.auth_api import LoginRequest, MeResponse, TokenResponse
+from shared.auth_api import LoginRequest, MeResponse, RefreshRequest, TokenResponse
 
 
 class BackendError(Exception):
@@ -40,6 +40,16 @@ class Backend:
             raise BackendError("아이디 또는 비밀번호 형식이 맞지 않습니다", 422) from exc
         resp = _send(self._auth, "POST", "/auth/login", json=body.model_dump())
         return TokenResponse.model_validate(resp.json())
+
+    def refresh(self, refresh_token: str) -> TokenResponse:
+        body = RefreshRequest(refresh_token=refresh_token).model_dump()
+        return TokenResponse.model_validate(
+            _send(self._auth, "POST", "/auth/refresh", json=body).json()
+        )
+
+    def logout(self, refresh_token: str) -> None:
+        body = RefreshRequest(refresh_token=refresh_token).model_dump()
+        _send(self._auth, "POST", "/auth/logout", json=body)
 
     def me(self, token: str) -> MeResponse:
         return MeResponse.model_validate(_send(self._auth, "GET", "/auth/me", token).json())

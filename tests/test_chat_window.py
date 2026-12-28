@@ -135,3 +135,27 @@ def test_사람을_검색해_Enter로_대화를_열고_안_읽은_수는_그대�
     assert spoken(window)[0].startswith("이서연")  # 최근에 대화한 사람이 위
     window.filter.depts.setCurrentIndex(window.filter.depts.findData("재무팀"))
     assert [s.split(",")[0] for s in spoken(window)] == ["박지호"]
+
+
+def test_늦게_온_앞_사람의_대화는_지금_연_대화에_섞이지_않는다(qtbot: QtBot) -> None:
+    window, _ = make_window(qtbot)
+    window.open_peer("park")
+    window._on_latest(("lee", [message(1, "lee", "이서연과의 비밀 이야기")]))
+    window._on_older(("lee", [message(1, "lee", "더 옛날 이야기")]))
+    assert bubbles(window) == []
+
+
+def test_켤_때_사람_목록을_못_받았으면_붙은_뒤_다시_받는다(qtbot: QtBot) -> None:
+    answers = [OSError("서버에 연결할 수 없습니다"), PEOPLE]
+
+    def load() -> list[UserSummary]:
+        answer = answers.pop(0)
+        if isinstance(answer, OSError):
+            raise answer
+        return answer
+
+    window = ChatWindow(ME, FakeApi(), FakeSender(), load)
+    qtbot.addWidget(window)
+    qtbot.waitUntil(lambda: "연결할 수 없" in window.status.text(), timeout=3000)
+    window.handle_event(ReadyEvent(username="kim", online=["kim"]))
+    qtbot.waitUntil(lambda: window.people.count() == 2, timeout=3000)

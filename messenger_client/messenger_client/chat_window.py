@@ -151,9 +151,13 @@ class ChatWindow(QWidget):
         self.more_button.clicked.connect(self._load_older)
         self.send_button.clicked.connect(self._send)
         self.input.returnPressed.connect(self._send)
-        run_in_background(load_people, self._on_people, self.status.setText)
+        self._load_people = load_people
+        self._ask_people()
 
     # ── 서버에서 받아 오기 ─────────────────────────
+    def _ask_people(self) -> None:
+        run_in_background(self._load_people, self._on_people, self.status.setText)
+
     def _on_people(self, people: list[UserSummary]) -> None:
         self._people = [p for p in people if p.username != self._me]
         self.filter.set_people(self._people)
@@ -188,10 +192,15 @@ class ChatWindow(QWidget):
         conversation = self._conversations.get(self._peer or "")
         if conversation is not None:
             run_in_background(
-                lambda: self._api.messages(conversation.id), self._on_latest, self.status.setText
+                lambda: (conversation.peer, self._api.messages(conversation.id)),
+                self._on_latest,
+                self.status.setText,
             )
 
-    def _on_latest(self, found: list[MessageOut]) -> None:
+    def _on_latest(self, got: tuple[str, list[MessageOut]]) -> None:
+        peer, found = got
+        if peer != self._peer:  # 기다리는 사이 다른 사람의 대화를 열었다
+            return
         self._shown = found
         self._render_messages()
         self._mark_read()
@@ -202,10 +211,15 @@ class ChatWindow(QWidget):
             return
         before = self._shown[0].id  # 지금 보이는 것 중 가장 오래된 메시지보다 앞쪽을 달라
         run_in_background(
-            lambda: self._api.messages(conversation.id, before), self._on_older, self.status.setText
+            lambda: (conversation.peer, self._api.messages(conversation.id, before)),
+            self._on_older,
+            self.status.setText,
         )
 
-    def _on_older(self, found: list[MessageOut]) -> None:
+    def _on_older(self, got: tuple[str, list[MessageOut]]) -> None:
+        peer, found = got
+        if peer != self._peer:
+            return
         if not found:
             self.status.setText("더 이전 대화가 없습니다")
             self.more_button.hide()
@@ -241,6 +255,8 @@ class ChatWindow(QWidget):
         match event:
             case ReadyEvent():
                 self._online = set(event.online)
+                if not self._people:  # 앱을 켤 때 인증 서버가 꺼져 있었다
+                    self._ask_people()
                 self.refresh_conversations()  # 끊긴 동안 온 메시지를 따라잡는다
             case PresenceEvent():
                 if event.online:

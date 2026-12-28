@@ -1,6 +1,7 @@
 """WebSocket 연결 하나의 일생: 인증 → 접속 알림 → 이벤트 받기 반복 → 끊기면 정리."""
 
 import asyncio
+import time
 
 from fastapi import WebSocket, WebSocketDisconnect
 from pydantic import ValidationError
@@ -51,7 +52,9 @@ async def serve_connection(
     try:
         await socket.send_text(ReadyEvent(username=user, online=hub.online()).model_dump_json())
         while True:
-            raw = await socket.receive_text()  # 다음 메시지가 올 때까지 기다린다
+            # 다음 메시지를 기다리되 토큰이 끝나는 때까지만. 정지된 계정이 계속 붙어 있지 못한다
+            left = max(0.0, claims.exp - time.time())
+            raw = await asyncio.wait_for(socket.receive_text(), left)
             try:
                 event = client_event.validate_json(raw)
             except ValidationError:
@@ -66,6 +69,8 @@ async def serve_connection(
                 case AuthEvent():
                     error = ErrorEvent(detail="이미 인증된 연결입니다")
                     await socket.send_text(error.model_dump_json())
+    except TimeoutError:  # 앱은 새 토큰을 받아 바로 다시 붙는다
+        await socket.close(code=CLOSE_UNAUTHORIZED, reason="token expired")
     except WebSocketDisconnect:
         pass  # 앱이 닫혔거나 네트워크가 끊김 — 아래 finally에서 정리한다
     finally:

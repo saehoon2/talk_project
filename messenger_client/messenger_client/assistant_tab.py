@@ -124,6 +124,7 @@ class ChatPane(QWidget):
         super().__init__()
         self._api, self._on_open = api, on_open
         self._receipt: tuple[str, str] | None = None  # (영수증 번호, 파일 이름)
+        self._sending: tuple[str, tuple[str, str] | None] = ("", None)  # 답을 기다리는 말
         self.setObjectName("ground")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         self.stream = Stream()
@@ -227,11 +228,12 @@ class ChatPane(QWidget):
             chip.setIcon(theme.pixmap("receipt", theme.SUB, 16))
             mine.box.addWidget(chip, 0, Qt.AlignmentFlag.AlignLeft)
         self.stream.add(mine, side="right")
+        self._sending = (text, self._receipt)
         self.input.clear()
         self._detach()
         self.send_button.setEnabled(False)
         self.send_button.setText("확인 중…")
-        run_in_background(lambda: self._api.chat(text, receipt), self._on_reply, self._failed)
+        run_in_background(lambda: self._api.chat(text, receipt), self._on_reply, self._not_sent)
 
     def _ready(self) -> None:
         self.send_button.setEnabled(True)
@@ -271,6 +273,15 @@ class ChatPane(QWidget):
     def _failed(self, message: str) -> None:
         self._ready()
         self.say(message)
+
+    def _not_sent(self, message: str) -> None:
+        """보내지 못했으면 쓴 말과 영수증을 되돌려, 다시 올리지 않고 바로 다시 보내게 한다."""
+        self._failed(message)
+        text, receipt = self._sending
+        if not self.input.text():
+            self.input.setText(text)
+        if receipt is not None and self._receipt is None:
+            self._attached(receipt)
 
     def say(self, text: str) -> None:
         self.stream.add(Bubble(text, False, "업무도우미"))

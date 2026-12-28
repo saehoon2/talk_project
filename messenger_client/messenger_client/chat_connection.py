@@ -13,7 +13,7 @@ from shared.chat import AuthEvent, ReadEvent, ReadyEvent, SendEvent, server_even
 from websockets.exceptions import ConnectionClosed
 from websockets.sync.client import ClientConnection, connect
 
-from messenger_client.auth_client import LoginError
+from messenger_client.auth_client import AuthOfflineError, LoginError
 from messenger_client.session import Session
 
 CLOSE_UNAUTHORIZED = 4401  # 메시지 서버 ws.py와 같은 번호
@@ -67,6 +67,7 @@ class ChatConnection(QObject):
     def _run(self) -> None:
         """연결 → 받기 반복 → 끊기면 기다렸다 다시. stop()을 부를 때까지 계속한다."""
         delay = 1.0
+        renewed = False  # 토큰을 바꾼 뒤 아직 한 번도 제대로 붙지 못했나
         token = self._session.access_token
         while not self._stopping.is_set():
             try:
@@ -76,6 +77,7 @@ class ChatConnection(QObject):
                     for raw in conn:  # 서버가 보낸 것을 하나씩. 정상 종료면 반복이 끝난다
                         event = server_event.validate_json(raw)
                         if isinstance(event, ReadyEvent):
+                            renewed = False
                             delay = 1.0  # 제대로 붙었으면 기다리는 시간을 처음으로
                             self.status_changed.emit("연결됨")
                         self.event_received.emit(event)
@@ -83,10 +85,14 @@ class ChatConnection(QObject):
                 if exc.rcvd is not None and exc.rcvd.code == CLOSE_UNAUTHORIZED:
                     try:
                         token = self._session.renew(token)
+                    except AuthOfflineError:
+                        renewed = True  # 인증 서버가 잠깐 꺼짐: 기다렸다가 다시
                     except LoginError:
                         self.status_changed.emit("로그인이 만료됐습니다. 다시 로그인해 주세요")
                         return
-                    continue  # 새 토큰으로 바로 다시 붙는다
+                    if not renewed:
+                        renewed = True
+                        continue  # 새 토큰으로 바로 다시 붙는다. 또 거절당하면 기다린다
             except OSError:  # 서버가 꺼져 있음(연결 거부), 시간 초과 등
                 pass
             finally:
