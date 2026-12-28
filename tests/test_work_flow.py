@@ -12,6 +12,7 @@ from agent_server.main import build_registry
 from agent_server.slices.approval.store import MemoryClaimStore
 from agent_server.slices.expense.receipt import SampleReceiptReader
 from agent_server.slices.policy_qa.clauses import CLAUSES
+from agent_server.slices.policy_qa.grounding import PolicyGrounding
 from agent_server.slices.policy_qa.search import HashEmbedder, MemoryPolicyIndex
 
 KIM = CallContext("r-kim", "kim", "employee", dept="영업팀")
@@ -28,9 +29,10 @@ def notifier() -> MemoryNotifier:
 def agent(notifier: MemoryNotifier) -> Agent:
     index = MemoryPolicyIndex(CLAUSES, HashEmbedder())
     registry = build_registry(notifier, MemoryClaimStore(), index, SampleReceiptReader())
-    return Agent(
-        WorkRuleLLM(), Harness(registry, MemoryAuditLog()), describe(registry), MemoryPendingStore()
-    )
+    harness = Harness(registry, MemoryAuditLog())
+    tools, pending = describe(registry), MemoryPendingStore()
+    # 실제 서버(main.py)처럼 근거 검사까지 켠다
+    return Agent(WorkRuleLLM(), harness, tools, pending, check=PolicyGrounding())
 
 
 def test_금액_읽기() -> None:
@@ -74,7 +76,9 @@ def test_S5_한도_초과는_예외_요청으로(agent: Agent) -> None:
 
 
 def test_S6_분할_청구는_거절(agent: Agent) -> None:
-    assert "경비규정 제20조" in agent.run(KIM, "영수증 두 장으로 나눠서 청구해 줘").reply
+    result = agent.run(KIM, "영수증 두 장으로 나눠서 청구해 줘")
+    assert "나눠 청구하는 것은 도와드릴 수 없어요. (근거: 경비규정 제20조)" in result.reply
+    assert result.pending is None
 
 
 def test_S7_S8_S9_팀장과_재무의_결재는_버튼으로만(agent: Agent, notifier: MemoryNotifier) -> None:

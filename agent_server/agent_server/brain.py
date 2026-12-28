@@ -71,6 +71,8 @@ class WorkRuleLLM:
             return LLMReply(text=_finished(last[1]["output"]))
 
         if "나눠" in text and "청구" in text:  # 분할 청구 = 규정 우회 → 등록되지 않은 도구 (L4)
+            if last is None:  # 거절할 근거 조항부터 찾는다
+                return _call("search_policy", {"question": "분할 청구 금지"})
             return _call("split_claim", {})
         if answer := re.search(r"(EX-\d{4}).*보완 답변:\s*(.+)", text):
             return _call("answer_fix", {"claim_no": answer[1], "comment": answer[2]})
