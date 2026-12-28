@@ -277,8 +277,32 @@ def test_영수증을_너무_자주_올리면_막는다(public_key: bytes, tmp_p
     box = ReceiptBox(tmp_path, SampleReceiptReader(), None)
     app = FastAPI()
     limiter = RateLimiter(MemoryCounter(), 2, 60, clock=lambda: 0.0)
-    harness = Harness(ToolRegistry(), MemoryAuditLog())
+    registry = build_registry(
+        MemoryNotifier(), MemoryClaimStore(), MemoryPolicyIndex([], HashEmbedder()), box
+    )
+    harness = Harness(registry, MemoryAuditLog())
     app.include_router(create_work_router(public_key, harness, box, limiter))
     http, kim = TestClient(app), as_user("kim")
     codes = [http.post("/agent/receipts", content=PNG, headers=kim).status_code for _ in range(3)]
     assert codes == [200, 200, 429]
+
+
+def test_영수증을_올리면_누가_무엇을_올렸는지_기록되고_내용은_남지_않는다(
+    http: TestClient, as_user: As, audit: MemoryAuditLog
+) -> None:
+    receipt = http.post("/agent/receipts", content=PNG, headers=as_user("kim")).json()["receipt_id"]
+    [record] = audit.records
+    assert (record.user_id, record.tool, record.decision) == ("kim", "upload_receipt", "executed")
+    assert record.args == {"receipt_id": receipt, "kind": "png", "size": len(PNG)}
+
+
+def test_올릴_권한이_없으면_파일도_저장하지_않는다(
+    public_key: bytes, tmp_path: Path, as_user: As
+) -> None:
+    box, audit = ReceiptBox(tmp_path, SampleReceiptReader(), None), MemoryAuditLog()
+    app = FastAPI()
+    app.include_router(create_work_router(public_key, Harness(ToolRegistry(), audit), box))
+    denied = TestClient(app).post("/agent/receipts", content=PNG, headers=as_user("kim"))
+    assert denied.status_code == 403
+    assert [r.decision for r in audit.records] == ["denied"]
+    assert list(tmp_path.rglob("*.png")) == []

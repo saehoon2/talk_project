@@ -8,6 +8,7 @@ from typing import Annotated, Literal
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi.concurrency import run_in_threadpool
 from shared.agent_api import (
     ActionResult,
     CategoryOut,
@@ -52,6 +53,18 @@ def create_work_router(
             dept=claims.dept,
         )
 
+    def keep(claims: TokenClaims, content: bytes) -> ReceiptOut:
+        """하네스의 판정과 감사 기록을 거친 뒤에만 파일을 저장한다."""
+        try:
+            receipt_id, kind = receipts.inspect(content)
+            args = {"receipt_id": receipt_id, "kind": kind, "size": len(content)}
+            result = harness.call(by_human(claims), "upload_receipt", args)
+            if result.decision is not Decision.EXECUTED:
+                raise HTTPException(status.HTTP_403_FORBIDDEN, "영수증을 올릴 수 없는 계정이에요")
+            return ReceiptOut(receipt_id=receipts.save(claims.sub, content))
+        except ReceiptError as exc:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+
     @router.post("/receipts")
     async def upload(request: Request, claims: Claims) -> ReceiptOut:
         if limiter is not None and not limiter.allow(f"upload:{claims.sub}"):
@@ -66,10 +79,7 @@ def create_work_router(
                 raise HTTPException(
                     status.HTTP_413_CONTENT_TOO_LARGE, "영수증 파일은 5MB까지 올릴 수 있어요"
                 )
-        try:
-            return ReceiptOut(receipt_id=receipts.save(claims.sub, bytes(content)))
-        except ReceiptError as exc:
-            raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+        return await run_in_threadpool(keep, claims, bytes(content))
 
     @router.get("/claims/{box}")
     def claim_list(box: Literal["mine", "inbox"], claims: Claims) -> list[ClaimOut]:

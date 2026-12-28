@@ -5,7 +5,7 @@
 """
 
 from datetime import date
-from typing import Annotated, Any, Protocol
+from typing import Annotated, Any, Literal, Protocol
 
 from pydantic import AfterValidator, BaseModel, Field
 from shared.claims import Role
@@ -18,6 +18,7 @@ from agent_server.policies.loader import claim_days
 from agent_server.slices.expense.reason import said_by_user
 from agent_server.slices.expense.receipt import ReceiptReader, verify
 from agent_server.slices.expense.rules import check_limit
+from agent_server.slices.expense.uploads import MAX_BYTES
 
 STAFF: frozenset[Role] = frozenset({"employee", "team_lead", "finance", "admin"})
 
@@ -54,6 +55,14 @@ CategoryKey = Annotated[
         json_schema_extra={"enum": list(CATEGORIES)},  # LLM에게 고를 수 있는 값을 알려 준다
     ),
 ]
+
+
+class UploadInput(BaseModel):
+    """올린 파일의 정보만 받는다. 파일 내용은 감사 로그에 남기지 않는다."""
+
+    receipt_id: str = Field(pattern=r"^r-[a-z0-9]{1,20}$")
+    kind: Literal["jpg", "png", "pdf"]
+    size: int = Field(gt=0, le=MAX_BYTES)
 
 
 class LimitInput(BaseModel):
@@ -103,6 +112,9 @@ def deadline(days: int) -> str:
 def register(
     registry: ToolRegistry, reader: ReceiptReader, desk: ClaimDesk, today: date | None = None
 ) -> None:
+    def upload_receipt(args: UploadInput, _ctx: CallContext) -> dict[str, Any]:
+        return {"receipt_id": args.receipt_id}  # 저장은 판정을 받은 창구가 한다
+
     def read_receipt(args: ReceiptInput, ctx: CallContext) -> dict[str, Any]:
         data = reader.read(args.receipt_id, ctx.user_id)
         checked = verify(data, args.amount, today or date.today())
@@ -235,6 +247,15 @@ def register(
             "한도 초과 예외 승인 요청. 사용자가 사유를 직접 말했을 때만. 없으면 사유부터 묻는다",
             exception_problems,
             details,
+        ),
+        ToolSpec(
+            "upload_receipt",
+            Level.L0,
+            STAFF,
+            UploadInput,
+            upload_receipt,
+            "영수증 올리기 (화면 버튼 전용)",
+            for_llm=False,
         ),
         ToolSpec("get_my_claims", Level.L0, STAFF, NoInput, get_my_claims, "내 청구 목록"),
     ]

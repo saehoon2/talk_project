@@ -23,14 +23,17 @@ class ReceiptBox:
         self._fallback = fallback  # 올린 파일이 아닐 때 (연습용 번호)
         self._files = files  # 파일을 읽는 두뇌. 없으면 올려도 읽을 수 없다
 
-    def save(self, user_id: str, content: bytes) -> str:
-        """영수증 번호를 돌려준다. 같은 사람이 같은 파일을 다시 올리면 번호도 같다."""
+    def inspect(self, content: bytes) -> tuple[str, str]:
+        """저장하기 전에 형식과 크기를 보고 (영수증 번호, 종류)를 정한다. 같은 파일은 번호도 같다."""
         kind = next((k for magic, k in KINDS.items() if content.startswith(magic)), None)
         if kind is None:
             raise ReceiptError("JPG, PNG, PDF 파일만 올릴 수 있어요")
         if len(content) > MAX_BYTES:
             raise ReceiptError("영수증 파일은 5MB까지 올릴 수 있어요")
-        receipt_id = f"r-{hashlib.sha256(content).hexdigest()[:16]}"
+        return f"r-{hashlib.sha256(content).hexdigest()[:16]}", kind
+
+    def save(self, user_id: str, content: bytes) -> str:
+        receipt_id, kind = self.inspect(content)
         folder = self._folder(user_id)
         folder.mkdir(parents=True, exist_ok=True)
         (folder / f"{receipt_id}.{kind}").write_bytes(content)
