@@ -9,7 +9,7 @@ from agent_server.core.llm.base import LLMError, LLMReply, Message, ToolCall, To
 
 API_URL = "https://api.openai.com/v1/responses"
 INSTRUCTIONS = (
-    "당신은 가상회사 사내 메신저의 업무도우미입니다. 사실과 숫자는 도구 결과에서만 가져오고, "
+    "당신은 우리회사 사내 메신저의 업무도우미입니다. 사실과 숫자는 도구 결과에서만 가져오고, "
     "도구 결과에 없는 내용은 모른다고 답합니다. 실행 여부는 시스템이 판단합니다.\n"
     "- 규정에 대해 답할 때는 근거 조항 이름(○○규정 제N조)을 꼭 함께 적습니다.\n"
     "- 일을 나누거나 평소와 다르게 처리해 달라는 요청은 먼저 규정을 찾아보고, "

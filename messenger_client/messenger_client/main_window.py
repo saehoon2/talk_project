@@ -82,7 +82,7 @@ def people_page(people: list[UserSummary]) -> QWidget:
     page.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
     box = QVBoxLayout(page)
     box.setContentsMargins(0, 0, 0, 0)
-    top, _, _ = header("조직도", f"한빛마켓 · {len(people)}명", None)
+    top, _, _ = header("조직도", f"우리회사 · {len(people)}명", None)
     box.addWidget(top)
     flow = Stream()
     flow.reset(follow=False)

@@ -53,7 +53,7 @@ class LoginWindow(QWidget):
         form = QFormLayout()
         form.addRow("아이디", self.username)
         form.addRow("비밀번호", self.password)
-        heading = QLabel("한빛마켓 사내 메신저")
+        heading = QLabel("하네스톡 우리회사 사내 메신저")
         heading.setObjectName("title")
         layout = QVBoxLayout(self)
         layout.setContentsMargins(28, 26, 28, 26)

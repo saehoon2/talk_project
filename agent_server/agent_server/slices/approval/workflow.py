@@ -17,8 +17,8 @@ from agent_server.slices.approval.store import (
     Status,
 )
 
-NAMES = {"kim": "김민준", "lee": "이서연", "park": "박지호", "choi": "최유나"}  # 가상회사 직원
-TEAM_LEADS = {"영업팀": "lee"}  # 가상회사 조직도 (부서 → 팀장). 실제로는 인사 정보에서 가져온다
+NAMES = {"kim": "김민준", "lee": "이서연", "park": "박지호", "choi": "최유나"}  # 우리회사 직원
+TEAM_LEADS = {"영업팀": "lee"}  # 우리회사 조직도 (부서 → 팀장). 실제로는 인사 정보에서 가져온다
 FINANCE_REVIEWER = "park"
 FINAL: tuple[Status, ...] = ("approved", "rejected")  # 결재가 끝난 상태
 

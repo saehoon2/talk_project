@@ -3,10 +3,14 @@
 from datetime import UTC, datetime
 from pathlib import Path
 
+import pytest
 from messenger_client.assistant_tab import AssistantTab, PendingCard
 from messenger_client.chat_window import ChatWindow
+from messenger_client.file_picker import places
 from messenger_client.main_window import MainWindow
 from messenger_client.widgets import Bubble, CardView
+from PySide6.QtCore import QMimeData, QPointF, Qt, QUrl
+from PySide6.QtGui import QDropEvent
 from PySide6.QtWidgets import QLabel
 from pytestqt.qtbot import QtBot
 from shared.agent_api import (
@@ -131,6 +135,49 @@ def test_영수증을_붙이면_번호를_함께_보내고_한_번_쓰면_떼어
     ask(tab, "하나 더 물어볼게")
     qtbot.waitUntil(lambda: len(agent.asked) == 2, timeout=3000)
     assert agent.asked == [("18만 원 청구해 줘", "r-abc123"), ("하나 더 물어볼게", None)]
+
+
+def test_영수증_올리기를_누르면_고른_파일이_올라간다(
+    qtbot: QtBot, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tab, _ = make_tab(qtbot)
+    photo = tmp_path / "점심.JPG"
+    photo.write_bytes(b"jpg")
+    monkeypatch.setattr("messenger_client.assistant_tab.pick_receipt", lambda _parent: photo)
+    assert tab.expense.attach_button.text() == "영수증 올리기"
+    tab.expense.attach_button.click()
+    qtbot.waitUntil(lambda: tab.expense.attached.count() > 0, timeout=3000)
+    assert tab.expense.attach_button.text() == "영수증 올리기"
+
+
+def test_파일을_끌어다_놓아도_올라가고_다른_파일은_거절한다(qtbot: QtBot, tmp_path: Path) -> None:
+    tab, _ = make_tab(qtbot)
+
+    def drop(path: Path) -> None:
+        data = QMimeData()
+        data.setUrls([QUrl.fromLocalFile(str(path))])
+        copy, left, none = (
+            Qt.DropAction.CopyAction,
+            Qt.MouseButton.LeftButton,
+            Qt.KeyboardModifier.NoModifier,
+        )
+        tab.expense.dropEvent(QDropEvent(QPointF(5, 5), copy, data, left, none))
+
+    note, photo = tmp_path / "메모.txt", tmp_path / "점심.png"
+    note.write_text("x")
+    photo.write_bytes(b"png")
+    drop(note)
+    assert "JPG, PNG, PDF" in said(tab)[-1]
+    drop(photo)
+    qtbot.waitUntil(lambda: tab.expense.attached.count() > 0, timeout=3000)
+
+
+def test_파일_찾기의_바로가기에는_있는_폴더만_나온다(tmp_path: Path) -> None:
+    home, users = tmp_path / "home", tmp_path / "Users"
+    for folder in (home / "Downloads", users / "me" / "Downloads", users / "Public" / "Downloads"):
+        folder.mkdir(parents=True)
+    found = places(home, users, tmp_path)
+    assert found == [home, home / "Downloads", users / "me" / "Downloads"]
 
 
 def test_확인_카드에_사유가_다_보이고_누르면_실행한다(qtbot: QtBot) -> None:

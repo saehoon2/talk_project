@@ -79,7 +79,7 @@ class ChatWindow(QWidget):
         self._shown: list[MessageOut] = []  # 지금 화면에 보이는 메시지들
         self._peer_read_up_to: dict[int, int] = {}  # 대화 번호 → 상대가 읽은 위치
 
-        self.setWindowTitle(f"한빛마켓 사내 메신저 — {me.dept} {me.display_name}")
+        self.setWindowTitle(f"하네스톡 — {me.display_name} ({ROLE_NAMES[me.role]} · {me.dept})")
         self.people = QListWidget()
         self.people.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.face = QHBoxLayout()

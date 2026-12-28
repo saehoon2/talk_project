@@ -5,9 +5,8 @@ from pathlib import Path
 from typing import Protocol
 
 from PySide6.QtCore import QStandardPaths, Qt, QUrl, Signal
-from PySide6.QtGui import QDesktopServices
+from PySide6.QtGui import QDesktopServices, QDragEnterEvent, QDropEvent
 from PySide6.QtWidgets import (
-    QFileDialog,
     QFrame,
     QHBoxLayout,
     QLineEdit,
@@ -26,6 +25,7 @@ from shared.notify import ASSISTANT
 from messenger_client import theme
 from messenger_client.background import run_in_background
 from messenger_client.claims_view import ClaimsView
+from messenger_client.file_picker import KINDS, pick_receipt
 from messenger_client.widgets import (
     CARD_WIDTH,
     ROW_SIZE,
@@ -51,7 +51,8 @@ PAGES = {  # 열쇠: (아이콘, 제목, 목록 설명, 머리말 설명)
     "mine": ("list", "내 청구 현황", "진행 상태 보기", "올린 청구의 결재 상태"),
 }
 HELLO = {
-    "expense": "영수증을 올리고 어떤 지출인지 말해 주세요.\n"
+    "expense": "아래 “영수증 올리기”를 누르거나 파일을 이 화면에 끌어다 놓고,\n"
+    "어떤 지출인지 말해 주세요. "
     "영수증을 읽어 규정과 맞춰 보고, 확인을 받은 뒤 결재를 올려요.",
     "policy": "궁금한 규정을 물어보세요. 근거 조항과 함께 답해요.\n"
     "문서 전체는 아래에서 열 수 있어요.",
@@ -128,11 +129,11 @@ class ChatPane(QWidget):
         self.attached = QHBoxLayout()
         self.attached.setContentsMargins(18, 8, 18, 0)
         self.input = QLineEdit(placeholderText=HINTS[kind])
-        self.attach_button = button("", self._pick, "icon")
-        self.attach_button.setIcon(theme.pixmap("clip", theme.SUB, 22))
-        self.attach_button.setToolTip("영수증 붙이기 (JPG, PNG, PDF)")
-        self.attach_button.setAccessibleName("영수증 붙이기")
+        self.attach_button = button("영수증 올리기", self._pick)
+        self.attach_button.setIcon(theme.pixmap("clip", theme.INK, 18))
+        self.attach_button.setToolTip("JPG, PNG, PDF · 5MB까지")
         self.attach_button.setVisible(kind == "expense")
+        self.setAcceptDrops(kind == "expense")
         self.send_button = QPushButton("보내기")
         self.send_button.setObjectName("primary")
 
@@ -144,8 +145,9 @@ class ChatPane(QWidget):
         bottom.addLayout(self.attached)
         row = QHBoxLayout()
         row.setContentsMargins(18, 12, 18, 12)
-        row.addWidget(self.input)
+        row.setSpacing(10)
         row.addWidget(self.attach_button)
+        row.addWidget(self.input)
         row.addWidget(self.send_button)
         bottom.addLayout(row)
         layout = QVBoxLayout(self)
@@ -159,24 +161,38 @@ class ChatPane(QWidget):
 
     # ── 영수증 ────────────────────────────────
     def _pick(self) -> None:
-        path, _ = QFileDialog.getOpenFileName(
-            self, "영수증 고르기", "", "영수증 (*.jpg *.jpeg *.png *.pdf)"
-        )
-        if path:
-            self.attach(Path(path))
+        path = pick_receipt(self)
+        if path is not None:
+            self.attach(path)
+
+    def dragEnterEvent(self, event: QDragEnterEvent) -> None:
+        if event.mimeData().hasUrls():
+            event.acceptProposedAction()
+
+    def dropEvent(self, event: QDropEvent) -> None:
+        paths = [Path(url.toLocalFile()) for url in event.mimeData().urls() if url.isLocalFile()]
+        if len(paths) != 1:
+            self.say("영수증은 한 번에 한 장씩 올려 주세요")
+            return
+        event.acceptProposedAction()
+        self.attach(paths[0])
 
     def attach(self, path: Path) -> None:
+        if path.suffix.lower() not in KINDS or not path.is_file():
+            self.say("JPG, PNG, PDF 파일만 올릴 수 있어요")
+            return
         if path.stat().st_size > MAX_BYTES:
             self.say("영수증 파일은 5MB까지 올릴 수 있어요")
             return
         self.attach_button.setEnabled(False)
+        self.attach_button.setText("올리는 중…")
         run_in_background(
             lambda: (self._api.upload(path.read_bytes()), path.name), self._attached, self._failed
         )
 
     def _attached(self, receipt: tuple[str, str]) -> None:
         self._receipt = receipt
-        self.attach_button.setEnabled(True)
+        self._ready_to_attach()
         clear(self.attached)
         chip = button(f"{receipt[1]}  ✕", self._detach, "chip")
         chip.setIcon(theme.pixmap("receipt", theme.SUB, 16))
@@ -184,6 +200,10 @@ class ChatPane(QWidget):
         self.attached.addWidget(chip)
         self.attached.addStretch()
         self.input.setFocus()
+
+    def _ready_to_attach(self) -> None:
+        self.attach_button.setEnabled(True)
+        self.attach_button.setText("영수증 올리기")
 
     def _detach(self) -> None:
         self._receipt = None
@@ -212,7 +232,7 @@ class ChatPane(QWidget):
     def _ready(self) -> None:
         self.send_button.setEnabled(True)
         self.send_button.setText("보내기")
-        self.attach_button.setEnabled(True)
+        self._ready_to_attach()
 
     def _on_reply(self, reply: ChatReply) -> None:
         self._ready()

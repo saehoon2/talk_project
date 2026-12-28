@@ -10,7 +10,7 @@ from fpdf.fonts import FontFace
 from agent_server.policies.loader import CIRCLED, Policy
 
 FONT = os.environ.get("HTK_PDF_FONT", "/usr/share/fonts/truetype/nanum/NanumGothic.ttf")
-COMPANY = "한빛마켓"
+COMPANY = "우리회사"
 INK, GRAY, FILL = (32, 32, 30), (120, 118, 112), (240, 238, 232)
 
 
@@ -61,7 +61,7 @@ def render_policy(policy: Policy) -> bytes:
     pdf.ln(2)
     pdf.set_font("ko", size=8)
     pdf.set_text_color(*GRAY)
-    note = "포트폴리오용 가상 회사의 규정이며 실제 회사와 관계가 없습니다."
+    note = "연습용 문서이며 실제 회사의 규정이 아닙니다."
     pdf.cell(0, 6, note, new_x="LMARGIN", new_y="NEXT")
     for chapter in policy.chapters:
         pdf.ln(4)

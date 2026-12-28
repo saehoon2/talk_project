@@ -40,7 +40,7 @@ def draw_document(pdf: FPDF, doc_no: str, claim: DecidedClaim) -> None:
     pdf.cell(
         0,
         6,
-        f"문서 번호 {doc_no} · 가상회사 (연습용 문서)",
+        f"문서 번호 {doc_no} · 우리회사 (연습용 문서)",
         new_x="LMARGIN",
         new_y="NEXT",
         align="C",

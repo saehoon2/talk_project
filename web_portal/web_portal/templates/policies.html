@@ -2,7 +2,7 @@
 {% block title %}사내 규정{% endblock %}
 {% block body %}
 <h2>사내 규정</h2>
-<p class="sub">업무도우미의 답과 한도 계산은 모두 이 문서에서 나옵니다. 가상 회사의 규정입니다.</p>
+<p class="sub">업무도우미의 답과 한도 계산은 모두 이 문서에서 나옵니다. 우리회사의 연습용 규정입니다.</p>
 <div class="scroll"><table><tr><th>규정</th><th>문서번호</th><th>시행일</th><th>주관부서</th><th class="num">조항</th></tr>
 {% for x in policies %}<tr><td><a href="/policies/{{ x.title }}.pdf" target="_blank" rel="noopener">{{ x.title }}</a></td>
   <td>{{ x.number }}</td><td>{{ x.effective }}</td><td>{{ x.owner }}</td><td class="num">{{ x.articles }}개</td></tr>{% endfor %}</table></div>
