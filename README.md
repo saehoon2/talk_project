@@ -34,6 +34,20 @@ uv sync
 uv run python scripts/dev_keys.py          # 개발용 키 한 쌍
 cp .env.example .env && docker compose up -d db
 set -a; source .env; set +a
+
+# 처음 한 번만: 표 · 연습용 계정 · 규정 색인
+docker compose up -d --wait db            # DB가 준비될 때까지 기다림
+for f in auth/001_users auth/002_refresh_tokens; do
+  docker compose exec -T db psql -U auth_user -d harnesstalk < infra/db/$f.sql
+done
+docker compose exec -T db psql -U messaging_user -d harnesstalk < infra/db/messaging/001_chat.sql
+for f in 001_agent 002_policy 003_claims 004_documents 005_document_exports; do
+  docker compose exec -T db psql -U agent_user -d harnesstalk < infra/db/agent/$f.sql
+done
+uv run python scripts/seed_users.py
+uv run python scripts/index_policies.py
+
+# 터미널마다 먼저: set -a; source .env; set +a
 uv run uvicorn --factory auth_service.main:build_app --port 8001     # 터미널 1
 uv run uvicorn --factory message_server.main:build_app --port 8002   # 터미널 2
 uv run uvicorn --factory agent_server.main:build_app --port 8003     # 터미널 3
