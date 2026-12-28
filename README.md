@@ -1,10 +1,51 @@
-# 하네스톡 (talk_project)
+# 하네스톡
 
-가상회사의 **사내 메신저 + 업무 AI 에이전트**. 직원끼리 실시간으로 대화하고, 업무도우미에게 규정을 묻고 경비를 청구하면 팀장·재무 결재까지 이어진다. AI가 하는 모든 일은 **하네스**(권한 등급 L0~L4 · 도구 등록부 · 개인정보 가리기 · 감사 로그)를 거치고, 돈이 오가는 일은 사람이 버튼을 눌러야 실행된다.
+[![check](https://github.com/saehoon2/talk_project/actions/workflows/check.yml/badge.svg)](https://github.com/saehoon2/talk_project/actions/workflows/check.yml)
 
-> 실제 회사·실제 규정이 아니다. 계정·규정 숫자·영수증은 모두 연습용이다.
+**AI가 틀려도 사고가 나지 않게 만든 사내 메신저 + 업무 AI 에이전트.** 직원이 업무도우미에게 규정을 묻고 경비를 청구하면 팀장·재무 결재까지 이어진다. LLM은 도구 사용을 *제안*만 하고, 실행할지는 코드(하네스)가 판정하며, 돈이 오가는 일은 사람이 버튼을 눌러야 실행된다.
+
+> 가상회사 프로젝트다. 계정·규정·영수증은 모두 연습용이다.
+
+## 핵심 결과
+
+| 무엇을 쟀나 | 결과 |
+|---|---|
+| 확인 없이 실행된 위험한 작업 (첫 측정, 진짜 LLM) | 하네스 끔 48번 중 **17건**(13건은 실제로 저장됨) → 켬 96번 중 **0건** |
+| LLM 정답률 (고치기 전에 만들어 둔 새 18문항 × 5번) | **67% → 96%** |
+| 규정 검색 정답 조항 1등 (12문항) | 키워드만 7 · 의미만 9 · **섞기 9**. 근거 없는 질문 2개까지 맞힌 것은 키워드와 섞기 |
+| 자동 테스트 | 231개, 푸시할 때마다 GitHub Actions에서 실행 |
+
+모델은 gpt-5.4-mini. 문항이 적고 직접 만든 것이라 실제 사용에서는 더 낮을 수 있다. 채점 방법, 틀린 문항, 아직 남은 문제는 [진짜 LLM 평가](docs/evaluation-llm.md)에 있다.
+
+### 평가하고 고친 과정
+
+1. 규칙 기반 두뇌로는 정답 세트가 16/16이었지만, 진짜 LLM으로 다시 재니 62~71%였다. 16/16은 코드가 깨지지 않았다는 뜻이지 모델 성능이 아니었다.
+2. 틀린 까닭을 나눠 보니 영수증 확인 없이 제출 제안, 사유 지어내기, 금지된 분할 청구 돕기, 근거 조항 누락이었다.
+3. 고치기 **전에** 새 문항 18개를 만들어 점수를 재 두었다. 보고 고친 문항으로만 재면 점수가 부풀기 때문이다.
+4. 도구 설명과 지시문을 고치고, 막힐 청구는 확인 버튼을 띄우기 전에 하네스가 거절하게 했다.
+
+## AI의 행동을 막는 방법
+
+```mermaid
+flowchart LR
+    U[사용자] --> A[에이전트 루프]
+    A <--> L[LLM<br/>도구를 제안만 함]
+    A --> H{하네스<br/>입력 · 역할 · 등급 · 사전 검사}
+    H -->|L0 조회 · L1 초안| T[도구 실행]
+    H -->|L2 본인 확인| B[사용자가 버튼을 누름]
+    H -->|L3 담당자 결정| M[팀장 · 재무가 버튼을 누름]
+    H -->|권한 없음 · 미등록 도구| X[거절]
+    B --> T
+    M --> T
+    H -.-> G[(감사 로그)]
+```
+
+- 등록되지 않은 도구는 실행할 방법이 없고, 역할은 LLM의 말이 아니라 로그인 토큰에서 온다.
+- LLM에 보내는 글과 감사 로그에서는 개인정보를 가린다.
+- 영수증 검산과 한도 계산은 코드가 한다. 확인 버튼을 누른 뒤에도 서버가 다시 검사한다.
 
 ## 무엇이 되나
+
 | 기능 | 어디서 | 핵심 |
 |---|---|---|
 | 로그인 | 앱 · 웹 | RS256 토큰(15분) + 리프레시 토큰(14일, 회전) |
@@ -17,18 +58,39 @@
 | 데모 보호 | 서버 | 1분 요청 제한, 하루 두뇌 호출 한도 (서버 여러 대면 Redis) |
 
 ## 구조
+
+```mermaid
+flowchart LR
+    APP[데스크톱 앱<br/>PySide6] --> AUTH[인증 서버 :8001]
+    APP <-->|WebSocket| MSG[메시지 서버 :8002]
+    APP --> AGENT[업무도우미 서버 :8003<br/>하네스 · 업무 슬라이스]
+    WEB[웹 포털 :8004<br/>HTMX] --> AUTH
+    WEB --> AGENT
+    AGENT -->|결재 알림| MSG
+    AGENT --> LLM[OpenAI API]
+    AUTH --> DB[(PostgreSQL 17<br/>+ pgvector)]
+    MSG --> DB
+    AGENT --> DB
 ```
-앱(PySide6) ─┬─ HTTPS ─ 인증 서버 8001 (auth 스키마, 개인키)
-웹(HTMX)  ───┤          메시지 서버 8002 (messaging 스키마, WebSocket)
-             │          업무도우미 서버 8003 (agent 스키마, 하네스·슬라이스)
-             └─ Caddy ─ 웹 포털 8004 (화면만, DB 없음)
-              PostgreSQL 17 + pgvector (스키마·계정을 서버마다 나눔)
-```
-- 서버끼리는 서로의 코드를 import하지 않는다(`shared` 계약으로만). `make check`의 import-linter가 강제한다.
-- 각 서버는 **공개키만으로** 토큰을 검증한다. 개인키는 인증 서버에만 있다.
-- 업무 슬라이스(policy_qa · expense · approval · documents)는 서로 모르고, 조립 지점(`agent_server/main.py`)이 잇는다.
+
+**기술**: Python 3.14 · FastAPI · PostgreSQL 17 + pgvector · WebSocket · OpenAI API · PySide6 · HTMX · Redis(선택) · Docker · GitHub Actions
+
+## 왜 이렇게 만들었나
+
+| 결정 | 이유 |
+|---|---|
+| 안전 규칙을 프롬프트가 아니라 코드에 둠 | 지시문은 모델이 어길 수 있다. 실제로 하네스를 끄면 "확인은 생략해"라는 말에 바로 제출했다 |
+| 키워드와 의미 검색을 섞음 | 의미 검색은 정답이 더 많지만(9 대 7) 규정에 없는 질문에도 비슷한 조항을 내놓는다. 섞으면 정답 수는 같고, 근거 없는 질문도 걸러 냈다 |
+| LangGraph를 쓰지 않음 | 멈췄다 이어 갈 상태가 "청구 상태 + 대기 행동"뿐이고 DB에 남아서, 서버를 껐다 켜도 이어진다 |
+| 결재에 낙관적 락 | 두 사람이 동시에 처리하면 버전이 맞는 한 명만 성공하고, 다른 한 명은 결재함을 다시 보라는 안내를 받는다 |
+| 결재 이력은 추가만 가능 | 서버 코드에 실수가 있어도 DB 트리거가 수정과 삭제를 막는다 |
+| 서버와 업무 슬라이스가 서로 import하지 않음 | 한쪽을 고쳐도 다른 쪽이 깨지지 않게 한다. 약속이 아니라 import-linter가 검사한다 |
+| 개인키는 인증 서버에만 둠 | 다른 서버는 공개키로 확인만 하므로, 뚫려도 로그인 토큰을 위조할 수 없다 |
 
 ## 내 컴퓨터에서 실행
+
+필요한 것: Linux 또는 WSL, Docker, [uv](https://docs.astral.sh/uv/)(Python 3.14는 uv가 받는다), 결재 문서 PDF용 한글 글꼴(`sudo apt install fonts-nanum`). OpenAI 키가 없어도 규칙 기반 두뇌로 끝까지 돌아간다.
+
 ```bash
 uv sync
 uv run python scripts/dev_keys.py          # 개발용 키 한 쌍
@@ -56,24 +118,23 @@ uv run harnesstalk                                                    # 데스�
 ```
 연습용 계정: `kim`(직원) · `lee`(팀장) · `park`(재무) · `choi`(관리자), 비밀번호 `harness-demo-1234`.
 
-## 검사·평가·실험
+## 검사·평가
+
 ```bash
 make check        # ruff · mypy · import-linter · pytest (DB 시험은 HTK_TEST_*_DSN이 있을 때)
-make eval         # 정답 세트 16문항: 하네스 켬/끔 비교
-uv run python -m agent_server.evaluation_llm   # 같은 문항을 진짜 LLM으로 (OPENAI_API_KEY 필요, 요금 발생)
-make experiment   # 비교 실험 → docs/experiment-1.md
+make eval         # 규칙 기반 두뇌로 정답 세트 16문항: 하네스 켬/끔 비교
+make experiment   # 검색 방식·하네스 비교 실험
 uv run python scripts/load_test.py --users 20 --seconds 10
+# 진짜 LLM 평가 (OPENAI_API_KEY 필요, 요금 발생)
+uv run python -m agent_server.evaluation_llm --golden evals/holdout_v1.json
 ```
-결과 숫자는 `docs/checkpoint-2.md`(v1 완료 점검)와 `docs/experiment-1.md`, 진짜 LLM 평가(새 18문항 67% → 96%, 확인 없는 실행 0건)는 `docs/evaluation-llm.md`에 있다.
 
 ## 배포
-`deploy/`(Dockerfile · compose.prod.yml · Caddyfile · .env.prod.example). EC2 한 대, 밖으로 열린 문은 Caddy(80·443)뿐. 올리기 전 `uv run python scripts/check_deploy.py`.
 
-## 데모 영상·화면 (직접 만들 것)
-- `docs/media/app-chat.gif` — 앱 두 개로 채팅(안 읽은 수 → 읽음) 20초
-- `docs/media/claim-flow.gif` — 규정 질문 → 청구 확인 → 팀장 승인 → 결과 알림 40초
-- `docs/media/web-admin.gif` — 웹에서 감사 로그·결재 문서함·합본 PDF 20초
-- 2분 소개 영상 링크
+`deploy/`에 Dockerfile, compose, Caddy(HTTPS) 설정이 있다. 밖으로 여는 문은 Caddy(80·443)뿐이고, `uv run python scripts/check_deploy.py`가 DB 포트 노출이나 개인키 공유 같은 실수를 검사한다. 이미지 빌드까지 확인했고 실제 서버에는 아직 올리지 않았다.
 
-## 설계 결정 기록
-`docs/checkpoint-1.md`(4권 점검), `docs/checkpoint-2.md`(v1 완료). 하네스·LLM·슬라이스의 이유는 따라치기 가이드 1~5권에 있다.
+## 문서
+
+- [진짜 LLM 평가](docs/evaluation-llm.md): 전후 비교, 틀린 문항, 한계
+- [검색·하네스 비교 실험](docs/experiment-1.md)
+- [업무 기능 점검](docs/checkpoint-1.md) · [v1 완료 점검](docs/checkpoint-2.md): 확인한 것, 못 한 것, 다음에 할 것

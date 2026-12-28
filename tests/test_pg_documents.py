@@ -1,4 +1,4 @@
-"""5권 PostgreSQL 시험 (HTK_TEST_AGENT_DSN이 없으면 건너뜀): 결재 문서·출력 기록·감사 로그."""
+"""PostgreSQL 시험 (HTK_TEST_AGENT_DSN이 없으면 건너뜀): 결재 문서·출력 기록·감사 로그."""
 
 import os
 from datetime import UTC, date, datetime

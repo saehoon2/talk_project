@@ -1,4 +1,4 @@
-"""4권 PostgreSQL 시험 (HTK_TEST_AGENT_DSN이 없으면 건너뛴다): pgvector 색인, 청구·결재 이력."""
+"""PostgreSQL 시험 (HTK_TEST_AGENT_DSN이 없으면 건너뛴다): pgvector 색인, 청구·결재 이력."""
 
 import os
 

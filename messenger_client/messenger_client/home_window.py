@@ -1,4 +1,4 @@
-"""로그인 뒤 첫 화면. 2권에서 대화 목록·채팅 화면으로 바뀐다."""
+"""로그인 뒤 사용자 정보를 보여 주는 창과 역할 이름표."""
 
 from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
 from shared.auth_api import MeResponse
@@ -22,4 +22,3 @@ class HomeWindow(QWidget):
         layout = QVBoxLayout(self)
         layout.addWidget(self.greeting)
         layout.addWidget(self.detail)
-        layout.addWidget(QLabel("대화 기능은 2권에서 만듭니다."))

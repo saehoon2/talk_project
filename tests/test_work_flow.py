@@ -1,4 +1,4 @@
-"""4권 업무 흐름을 대화로 끝까지: 규정 질문 → 청구 → 팀장 승인 → 재무 승인 → 알림 (S2~S9)."""
+"""업무 흐름을 대화로 끝까지: 규정 질문 → 청구 → 팀장 승인 → 재무 승인 → 알림 (S2~S9)."""
 
 import pytest
 from agent_server.brain import WorkRuleLLM, parse_won

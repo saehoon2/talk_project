@@ -1,6 +1,6 @@
 """오래 걸리는 일(서버 요청)을 작업 스레드에서 돌리고, 결과를 화면 스레드로 돌려주는 도우미.
 
-1권 로그인 창의 _LoginTask를 여러 곳에서 쓸 수 있게 일반화한 것이다.
+로그인 창의 _LoginTask를 여러 곳에서 쓸 수 있게 일반화한 것이다.
 """
 
 from collections.abc import Callable

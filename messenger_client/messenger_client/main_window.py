@@ -1,4 +1,4 @@
-"""로그인 뒤 큰 창: '대화' 탭(2권 채팅 화면)과 '업무도우미' 탭을 나란히 둔다."""
+"""로그인 뒤 큰 창: '대화' 탭(채팅 화면)과 '업무도우미' 탭을 나란히 둔다."""
 
 from PySide6.QtWidgets import QTabWidget
 from shared.chat import AnyServerEvent

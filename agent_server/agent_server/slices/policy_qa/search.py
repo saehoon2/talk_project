@@ -78,7 +78,7 @@ class PolicyIndex(Protocol):
 
 
 def combine(clause: Clause, query: str, semantic: float, keyword_weight: float = 0.5) -> Hit:
-    """두 점수를 섞는다. keyword_weight 1 = 키워드만, 0 = 의미만 (5권 비교 실험에서 바꿔 본다)."""
+    """두 점수를 섞는다. keyword_weight 1 = 키워드만, 0 = 의미만 (비교 실험에서 바꿔 본다)."""
     keyword = keyword_score(query, f"{clause.title} {clause.text}")
     score = keyword_weight * keyword + (1 - keyword_weight) * semantic
     return Hit(clause, round(score, 3), keyword, semantic)
