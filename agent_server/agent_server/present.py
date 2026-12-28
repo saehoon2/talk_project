@@ -29,7 +29,8 @@ def claim_out(c: dict[str, Any]) -> ClaimOut:
     title = kind.title if kind else c["category"]
     if kind and kind.counts == "nights" and d.get("city"):
         title = f"{d['city']} {title}"
-    steps = ["제출", "팀장", *(["재무팀"] if c["exception"] else []), "완료"]
+    approvers = [a.split(" ")[0] for a in route(c["user_id"], c["dept"], c["exception"])]
+    steps = ["제출", *approvers, "완료"]
     at = {"submitted": 1, "finance_review": len(steps) - 2, "approved": len(steps) - 1}
     limit = ""
     if d:

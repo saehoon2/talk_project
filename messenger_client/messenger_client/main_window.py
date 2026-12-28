@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
 from shared.agent_api import CardRow
 from shared.auth_api import MeResponse, UserSummary
 from shared.chat import AnyServerEvent
+from shared.claims import APPROVER_ROLES
 
 from messenger_client import theme
 from messenger_client.assistant_tab import AssistantTab
@@ -192,7 +193,7 @@ class MainWindow(QWidget):
     def __init__(self, chat: ChatWindow, assistant: AssistantTab, me: MeResponse) -> None:
         super().__init__()
         self.chat, self.assistant = chat, assistant
-        self._approver = me.role in ("team_lead", "finance")
+        self._approver = me.role in APPROVER_ROLES
         self.setObjectName("window")
         self.setWindowTitle(chat.windowTitle())
         self.resize(1120, 760)

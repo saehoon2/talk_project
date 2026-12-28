@@ -86,7 +86,7 @@ def create_work_router(
         tool = "get_my_claims" if box == "mine" else "get_team_claims"
         result = harness.call(by_human(claims), tool, {})
         if result.decision is not Decision.EXECUTED:
-            raise HTTPException(status.HTTP_403_FORBIDDEN, "결재함은 팀장과 재무팀만 볼 수 있어요")
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "결재함은 결재자만 볼 수 있어요")
         rows = result.output["claims"]
         return [
             claim_out(c).model_copy(

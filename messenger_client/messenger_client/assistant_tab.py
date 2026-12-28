@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
 from shared.agent_api import ActionResult, ChatReply, ClaimOut, PendingOut, PolicyOut
 from shared.auth_api import MeResponse
 from shared.chat import AnyServerEvent, MessageEvent
+from shared.claims import APPROVER_ROLES
 from shared.notify import ASSISTANT
 
 from messenger_client import theme
@@ -281,7 +282,7 @@ class AssistantTab(QWidget):
     def __init__(self, api: AgentApi, me: MeResponse) -> None:
         super().__init__()
         self._api = api
-        approver = me.role in ("team_lead", "finance")
+        approver = me.role in APPROVER_ROLES
         self.keys = [k for k in PAGES if k != "inbox" or approver]
         self.menu = QListWidget()
         self.menu.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)

@@ -89,7 +89,7 @@
     <b>하네스톡</b>
     {% if me %}
       {{ tab("/chat", "대화") }}
-      {% if me.role in ("team_lead", "finance") %}{{ tab("/inbox", "결재함") }}{% endif %}
+      {% if approver %}{{ tab("/inbox", "결재함") }}{% endif %}
       {{ tab("/claims", "내 청구") }}
       {{ tab("/policies", "사내 규정") }}
       {% if me.role in ("finance", "admin") %}{{ tab("/admin/documents", "결재 문서함") }}{% endif %}

@@ -12,6 +12,7 @@ from agent_server.slices.approval.store import (
     DuplicateReceiptError,
     HistoryEntry,
     Status,
+    submitted,
 )
 
 COLUMNS = (
@@ -47,10 +48,12 @@ class PostgresClaimStore:
                         Jsonb(claim.details),
                     ),
                 ).fetchone()
-        except psycopg.errors.UniqueViolation as exc:  # UNIQUE (user_id, receipt_id)
+                assert row is not None
+                saved = Claim(**row)
+                _add_history(conn, submitted(saved))  # 같은 트랜잭션: 둘 다 남거나 둘 다 안 남는다
+        except psycopg.errors.UniqueViolation as exc:  # 반려되지 않은 같은 영수증
             raise DuplicateReceiptError(claim.receipt_id) from exc
-        assert row is not None
-        return Claim(**row)
+        return saved
 
     def get(self, claim_no: str) -> Claim | None:
         with self._connect() as conn:
@@ -62,7 +65,8 @@ class PostgresClaimStore:
     def find_by_receipt(self, user_id: str, receipt_id: str) -> Claim | None:
         with self._connect() as conn:
             row = conn.execute(
-                f"SELECT {COLUMNS} FROM expense_claims WHERE user_id = %s AND receipt_id = %s",
+                f"SELECT {COLUMNS} FROM expense_claims WHERE user_id = %s AND receipt_id = %s"
+                " AND status <> 'rejected'",
                 (user_id, receipt_id),
             ).fetchone()
         return None if row is None else Claim(**row)
@@ -77,33 +81,19 @@ class PostgresClaimStore:
             ).fetchall()
         return [Claim(**row) for row in rows]
 
-    def change_status(self, claim_no: str, expected_version: int, status: Status) -> Claim:
+    def change_status(
+        self, claim_no: str, expected_version: int, status: Status, entry: HistoryEntry
+    ) -> Claim:
         with self._connect() as conn:
             row = conn.execute(  # 버전이 맞을 때만 바뀐다: 동시에 두 명이 눌러도 한 명만 성공
                 "UPDATE expense_claims SET status = %s, version = version + 1"
                 f" WHERE claim_no = %s AND version = %s RETURNING {COLUMNS}",
                 (status, claim_no, expected_version),
             ).fetchone()
-        if row is None:
-            raise ConflictError(claim_no)
+            if row is None:
+                raise ConflictError(claim_no)
+            _add_history(conn, entry)
         return Claim(**row)
-
-    def add_history(self, entry: HistoryEntry) -> None:
-        with self._connect() as conn:
-            conn.execute(
-                "INSERT INTO approval_history"
-                " (claim_no, action, actor, from_status, to_status, comment, at)"
-                " VALUES (%s, %s, %s, %s, %s, %s, %s)",
-                (
-                    entry.claim_no,
-                    entry.action,
-                    entry.actor,
-                    entry.from_status,
-                    entry.to_status,
-                    entry.comment,
-                    entry.at,
-                ),
-            )
 
     def history(self, claim_no: str) -> list[HistoryEntry]:
         with self._connect() as conn:
@@ -113,3 +103,20 @@ class PostgresClaimStore:
                 (claim_no,),
             ).fetchall()
         return [HistoryEntry(**row) for row in rows]
+
+
+def _add_history(conn: psycopg.Connection[dict[str, Any]], entry: HistoryEntry) -> None:
+    conn.execute(
+        "INSERT INTO approval_history"
+        " (claim_no, action, actor, from_status, to_status, comment, at)"
+        " VALUES (%s, %s, %s, %s, %s, %s, %s)",
+        (
+            entry.claim_no,
+            entry.action,
+            entry.actor,
+            entry.from_status,
+            entry.to_status,
+            entry.comment,
+            entry.at,
+        ),
+    )

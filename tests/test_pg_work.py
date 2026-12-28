@@ -59,20 +59,35 @@ def test_DB_청구_번호와_같은_영수증_막기() -> None:
     assert store.list_where(statuses=("submitted",)) == [claim]
 
 
+def test_DB_반려된_영수증은_다시_청구할_수_있다() -> None:
+    assert DSN is not None
+    store = PostgresClaimStore(DSN)
+    claim = Claim("", "kim", "영업팀", "meal", 180_000, "r-1124", False, "")
+    first = store.add(claim)
+    entry = HistoryEntry(first.claim_no, "reject", "lee", "submitted", "rejected", "금액 틀림")
+    store.change_status(first.claim_no, 1, "rejected", entry)
+    assert store.find_by_receipt("kim", "r-1124") is None
+    assert store.add(claim).claim_no != first.claim_no
+    with pytest.raises(DuplicateReceiptError):  # 다시 올린 것이 살아 있는 동안은 막는다
+        store.add(claim)
+
+
 def test_DB_낙관적_락() -> None:
     assert DSN is not None
     store = PostgresClaimStore(DSN)
     claim = store.add(Claim("", "kim", "영업팀", "meal", 180_000, "r-1124", False, ""))
-    assert store.change_status(claim.claim_no, 1, "approved").version == 2
+    entry = HistoryEntry(claim.claim_no, "approve", "lee", "submitted", "approved")
+    assert store.change_status(claim.claim_no, 1, "approved", entry).version == 2
     with pytest.raises(ConflictError):
-        store.change_status(claim.claim_no, 1, "rejected")
+        store.change_status(claim.claim_no, 1, "rejected", entry)
+    # 진 쪽의 이력은 남지 않는다
+    assert [h.action for h in store.history(claim.claim_no)] == ["submit", "approve"]
 
 
 def test_DB_결재_이력은_고치거나_지울_수_없다() -> None:
     assert DSN is not None
     store = PostgresClaimStore(DSN)
     claim = store.add(Claim("", "kim", "영업팀", "meal", 180_000, "r-1124", False, ""))
-    store.add_history(HistoryEntry(claim.claim_no, "submit", "kim", "", "submitted"))
     assert [h.action for h in store.history(claim.claim_no)] == ["submit"]
     with (
         psycopg.connect(DSN) as conn,

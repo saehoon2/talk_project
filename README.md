@@ -19,7 +19,7 @@
 | 확인 없이 실행된 위험한 작업 (첫 측정, 진짜 LLM) | 하네스 끔 48번 중 **17건**(13건은 실제로 저장됨) → 켬 96번 중 **0건** |
 | LLM 정답률 (고치기 전에 만들어 둔 새 문항) | 18문항 **67% → 96%**, 규정·기능을 늘린 뒤 만든 다른 14문항 **89%** |
 | 규정 검색 (고치기 전에 만들어 둔 20문항, 조항 84개) | 정답이 후보에 듦 **13 → 19**, 정답이 1등 11 → 16 |
-| 자동 테스트 | 302개, 푸시할 때마다 GitHub Actions에서 실행 |
+| 자동 테스트 | 307개, 푸시할 때마다 GitHub Actions에서 실행 |
 
 모델은 gpt-5.4-mini. 문항이 적고 직접 만든 것이라 실제 사용에서는 더 낮을 수 있다. 채점 방법, 틀린 문항, 아직 남은 문제는 [진짜 LLM 평가](docs/evaluation-llm.md)에 있다.
 
@@ -113,7 +113,7 @@ for f in auth/001_users auth/002_refresh_tokens; do
   docker compose exec -T db psql -U auth_user -d harnesstalk < infra/db/$f.sql
 done
 docker compose exec -T db psql -U messaging_user -d harnesstalk < infra/db/messaging/001_chat.sql
-for f in 001_agent 002_policy 003_claims 004_documents 005_document_exports 006_claim_details 007_audit_append_only; do
+for f in 001_agent 002_policy 003_claims 004_documents 005_document_exports 006_claim_details 007_audit_append_only 008_reclaim_rejected; do
   docker compose exec -T db psql -U agent_user -d harnesstalk < infra/db/agent/$f.sql
 done
 uv run python scripts/seed_users.py   # 규정 조항은 업무도우미 서버가 켜질 때 스스로 맞춘다

@@ -8,6 +8,8 @@ from typing import Literal
 from pydantic import BaseModel
 
 Role = Literal["employee", "team_lead", "finance", "admin", "demo"]
+# 결재함을 쓰는 역할. 관리자는 재무 심사자 본인의 청구만 결재한다 (위임전결규정 제4조 3항)
+APPROVER_ROLES: frozenset[Role] = frozenset({"team_lead", "finance", "admin"})
 
 ISSUER = "harnesstalk-auth"
 

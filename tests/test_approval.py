@@ -3,7 +3,7 @@
 import pytest
 from agent_server.core.notify import MemoryNotifier
 from agent_server.slices.approval.store import ConflictError, MemoryClaimStore
-from agent_server.slices.approval.workflow import ApprovalError, ApprovalService
+from agent_server.slices.approval.workflow import ApprovalError, ApprovalService, route
 
 
 @pytest.fixture
@@ -101,3 +101,52 @@ def test_끝난_청구는_다시_바꿀_수_없다(service: ApprovalService) -> 
     with pytest.raises(ApprovalError, match="이미 결재가 끝난"):
         service.decide(claim_no, 2, "approve", actor="lee", role="team_lead", dept="영업팀")
     assert [h.comment for h in service.history(claim_no)] == ["", "명단 누락"]
+
+
+def test_반려된_영수증은_고쳐서_다시_청구할_수_있다(service: ApprovalService) -> None:
+    first = submit(service, "r-1124", 180_000)
+    service.decide(
+        first, 1, "reject", actor="lee", role="team_lead", dept="영업팀", comment="인원 틀림"
+    )
+    second = submit(service, "r-1124", 180_000)
+    assert second != first
+    assert submit(service, "r-1124", 180_000) == second  # 살아 있는 청구는 여전히 하나뿐이다
+
+
+@pytest.mark.parametrize(
+    ("user", "dept", "approver", "role", "steps"),
+    [
+        ("lee", "영업팀", "park", "finance", ["재무팀 박지호"]),  # 팀장 본인
+        ("choi", "경영지원팀", "park", "finance", ["재무팀 박지호"]),  # 팀장이 없는 부서
+        ("park", "재무팀", "choi", "admin", ["경영지원팀 최유나"]),  # 재무 심사자 본인
+    ],
+)
+def test_팀장이_없거나_결재자_본인이어도_청구할_수_있다(
+    service: ApprovalService,
+    notifier: MemoryNotifier,
+    user: str,
+    dept: str,
+    approver: str,
+    role: str,
+    steps: list[str],
+) -> None:
+    claim = service.submit(
+        user_id=user,
+        dept=dept,
+        category="book",
+        amount=30_000,
+        receipt_id="r-book",
+        exception=False,
+        reason="",
+    )
+    assert route(user, dept, False) == steps
+    assert notifier.sent[-1][0] == approver
+    assert [c["claim_no"] for c in service.inbox(role, "")] == [claim["claim_no"]]
+    other = "finance" if role == "admin" else "admin"
+    assert service.inbox(other, "") == []
+    with pytest.raises(ApprovalError):
+        service.decide(claim["claim_no"], 1, "approve", actor="x", role=other, dept="")
+    with pytest.raises(ApprovalError, match="직접 결재할 수 없습니다"):
+        service.decide(claim["claim_no"], 1, "approve", actor=user, role=role, dept=dept)
+    done = service.decide(claim["claim_no"], 1, "approve", actor=approver, role=role, dept="")
+    assert done["status"] == "approved"

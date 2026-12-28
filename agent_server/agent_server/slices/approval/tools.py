@@ -6,7 +6,7 @@ AI는 L3 도구를 '제안'만 한다. 하네스가 담당자 결정으로 맡�
 from typing import Any
 
 from pydantic import BaseModel, Field
-from shared.claims import Role
+from shared.claims import APPROVER_ROLES, Role
 
 from agent_server.core.harness.context import CallContext
 from agent_server.core.harness.levels import Level
@@ -15,7 +15,6 @@ from agent_server.slices.approval.store import ConflictError
 from agent_server.slices.approval.workflow import ApprovalError, ApprovalService, Decision
 
 STAFF: frozenset[Role] = frozenset({"employee", "team_lead", "finance", "admin"})
-APPROVERS: frozenset[Role] = frozenset({"team_lead", "finance"})
 
 
 class NoInput(BaseModel):
@@ -101,18 +100,23 @@ def register(registry: ToolRegistry, service: ApprovalService) -> None:
             for_llm=False,
         ),
         ToolSpec(
-            "get_team_claims", Level.L0, APPROVERS, NoInput, get_team_claims, "결재함과 검토 의견"
+            "get_team_claims",
+            Level.L0,
+            APPROVER_ROLES,
+            NoInput,
+            get_team_claims,
+            "결재함과 검토 의견",
         ),
         ToolSpec(
             "approve_claim",
             Level.L3,
-            APPROVERS,
+            APPROVER_ROLES,
             DecisionInput,
             approve_claim,
             "청구 승인 (팀장 결재·재무 최종 승인)",
         ),
-        ToolSpec("reject_claim", Level.L3, APPROVERS, RejectInput, reject_claim, "청구 반려"),
-        ToolSpec("ask_fix", Level.L3, APPROVERS, AskFixInput, ask_fix, "청구 보완 요청"),
+        ToolSpec("reject_claim", Level.L3, APPROVER_ROLES, RejectInput, reject_claim, "청구 반려"),
+        ToolSpec("ask_fix", Level.L3, APPROVER_ROLES, AskFixInput, ask_fix, "청구 보완 요청"),
         ToolSpec(
             "answer_fix",
             Level.L2,

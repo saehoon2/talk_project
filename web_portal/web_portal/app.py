@@ -13,7 +13,7 @@ from fastapi import FastAPI, File, Form, Query, Request, Response, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from shared.admin_api import DocumentQuery
-from shared.claims import TokenClaims
+from shared.claims import APPROVER_ROLES, TokenClaims
 
 from web_portal.backend import Backend, BackendError
 from web_portal.security import InvalidTokenError, verify_access_token
@@ -23,7 +23,6 @@ COOKIE = "htk_token"
 ROLE_NAMES = {"employee": "직원", "team_lead": "팀장", "finance": "재무", "admin": "관리자"}
 ADMIN_ONLY = {"admin"}
 DOCUMENT_ROLES = {"finance", "admin"}
-APPROVER_ROLES = {"team_lead", "finance"}
 MAX_RECEIPT = 5 * 1024 * 1024
 
 
@@ -47,6 +46,7 @@ def create_app(backend: Backend, public_key_pem: bytes, secure_cookie: bool = Fa
 
     def page(request: Request, name: str, who: Viewer | None, **values: object) -> HTMLResponse:
         context = {"me": who.claims if who else None, "role_names": ROLE_NAMES, **values}
+        context["approver"] = who is not None and who.claims.role in APPROVER_ROLES
         if who is not None and not name.startswith("_"):  # 조각이 아닌 전체 화면에만 이름이 있다
             context["display_name"] = display_name(who)
         return TEMPLATES.TemplateResponse(request, name, context)

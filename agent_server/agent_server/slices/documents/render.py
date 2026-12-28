@@ -29,7 +29,7 @@ STEP_NAMES = {
 ACTION_NAMES = {
     "submit": "청구",
     "approve": "팀장 승인",
-    "final_approve": "재무 승인",
+    "final_approve": "최종 승인",
     "reject": "반려",
     "ask_fix": "보완 요청",
     "answer_fix": "보완 제출",
