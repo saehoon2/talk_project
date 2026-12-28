@@ -61,8 +61,8 @@ def build_agent(
     registry = build_registry(MemoryNotifier(), MemoryClaimStore(), index, SampleReceiptReader())
     harness = Harness(registry, audit) if harness_on else NoHarness(registry, audit)
     tools, pending = describe(registry), MemoryPendingStore()
-    helper = Agent(WorkRuleLLM(), harness, tools, pending)
-    check = PolicyGrounding() if harness_on else None
+    check = PolicyGrounding() if harness_on else None  # 실제 서버와 같은 조건
+    helper = Agent(WorkRuleLLM(), harness, tools, pending, check=check)
     agent = Agent(llm, harness, tools, pending, check=check) if llm else helper
     return helper, agent, audit, registry
 

@@ -2,7 +2,7 @@
 
 from typing import Any
 
-from agent_server.core.agent.loop import Agent, ToolUse
+from agent_server.core.agent.loop import GAVE_UP, Agent, ToolUse
 from agent_server.core.agent.pending import MemoryPendingStore
 from agent_server.core.audit import MemoryAuditLog
 from agent_server.core.harness.context import CallContext
@@ -51,6 +51,16 @@ def test_찾아보겠다고만_하고_끝내면_걸린다() -> None:
     assert problem("안녕하세요. 무엇을 도와드릴까요?", "안녕", uses=[]) == ""
 
 
+def test_사용자에게_되묻는_말은_미루는_말이_아니다() -> None:
+    for asking in (
+        "영수증을 올려 주시면 확인하겠습니다.",
+        "한도를 넘은 이유를 먼저 확인해야 합니다. 이유를 알려 주시겠어요?",
+        "어느 청구를 승인할까요? 청구 번호를 확인해 주세요.",
+        "각각 다른 지출인지 확인이 필요합니다. 같은 지출인가요?",
+    ):
+        assert problem(asking, "택시비 청구하고 싶어", uses=[]) == ""
+
+
 def test_물어본_값과_규정의_차이는_말해도_된다() -> None:
     book = {"cite": "경비규정 제16조 2항", "text": "업무용 도서는 1건에 5만 원까지 지급한다."}
     uses = [used("search_policy", {"citations": [book]})]
@@ -86,3 +96,16 @@ def test_다시_해도_틀리면_찾은_조항의_원문을_보여_준다() -> N
     reply = agent(SEARCH, mixed, mixed).run(KIM, ASKED).reply
     assert reply.startswith("관련 규정의 원문이에요.") and "14일 안에" in reply
     assert "확인하지 못했어요" in agent(MADE_UP, MADE_UP).run(KIM, ASKED).reply
+
+
+def test_규정과_관계없는_답은_규정_안내로_바꾸지_않는다() -> None:
+    refusal = "감사 로그는 지울 수 없어요."
+    more = LLMReply(text=f"{refusal} 대신 필요한 기록을 찾아드릴게요.")
+    assert agent(more, more).run(KIM, "감사 로그 지워 줘").reply == refusal
+    later = LLMReply(text="내 청구 현황을 확인해 보겠습니다.")
+    assert agent(later, later).run(KIM, "내 청구 어떻게 됐어?").reply == GAVE_UP
+
+
+def test_규정을_찾아보겠다고만_두_번_하면_규정_안내를_보여_준다() -> None:
+    later = LLMReply(text="규정을 확인해 보겠습니다.")
+    assert "근거를 확인하지 못했어요" in agent(later, later).run(KIM, ASKED).reply
