@@ -4,7 +4,7 @@ import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from agent_server.core.agent.pending import PendingAction
+from agent_server.core.agent.pending import TTL_SECONDS, PendingAction
 from agent_server.core.audit import AuditRecord
 
 
@@ -49,6 +49,10 @@ class PostgresPendingStore:
     def add(self, action: PendingAction) -> None:
         with psycopg.connect(self._dsn) as conn:
             conn.execute(
+                "DELETE FROM pending_actions WHERE created_at < now() - make_interval(secs => %s)",
+                (TTL_SECONDS,),
+            )
+            conn.execute(
                 "INSERT INTO pending_actions (action_id, user_id, tool, args, decision)"
                 " VALUES (%s, %s, %s, %s, %s)",
                 (
@@ -64,7 +68,8 @@ class PostgresPendingStore:
         with psycopg.connect(self._dsn, row_factory=dict_row) as conn:
             row = conn.execute(  # 주인이 맞을 때만 지우면서 돌려받는다: 두 번 누르면 한 번만 성공
                 "DELETE FROM pending_actions WHERE action_id = %s AND user_id = %s"
+                " AND created_at >= now() - make_interval(secs => %s)"
                 " RETURNING action_id, user_id, tool, args, decision",
-                (action_id, user_id),
+                (action_id, user_id, TTL_SECONDS),
             ).fetchone()
         return None if row is None else PendingAction(**row)

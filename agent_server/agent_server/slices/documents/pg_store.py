@@ -65,6 +65,11 @@ class PostgresDocumentStore:
             ).fetchone()
         return None if row is None else _document(row)
 
+    def doc_nos(self) -> set[str]:
+        with psycopg.connect(self._dsn) as conn:
+            rows = conn.execute("SELECT doc_no FROM approval_documents").fetchall()
+        return {row[0] for row in rows}
+
     def search(self, filters: Filters) -> list[Document]:
         with psycopg.connect(self._dsn, row_factory=dict_row) as conn:
             rows = conn.execute(

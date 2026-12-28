@@ -33,7 +33,7 @@ from agent_server.pg_store import PostgresAuditLog, PostgresPendingStore
 from agent_server.slices.approval import tools as approval
 from agent_server.slices.approval.pg_store import PostgresClaimStore
 from agent_server.slices.approval.store import Claim, ClaimStore, HistoryEntry, MemoryClaimStore
-from agent_server.slices.approval.workflow import ApprovalService, OnFinal, name
+from agent_server.slices.approval.workflow import FINAL, ApprovalService, OnFinal, name
 from agent_server.slices.demo import tools as demo
 from agent_server.slices.documents.pg_store import PostgresDocumentStore
 from agent_server.slices.documents.service import DocumentService
@@ -100,6 +100,7 @@ def build_app() -> FastAPI:
 
     documents = DocumentService(documents_store, audit, ThreadJobQueue(), find_scan)
     on_final = document_hook(documents)
+    recover_documents(claims, documents, on_final)
     registry = build_registry(notifier, claims, index, receipts, on_final)
     harness = Harness(registry, audit)
     counter = build_counter()
@@ -159,6 +160,18 @@ def document_hook(documents: DocumentService) -> OnFinal:
         documents.claim_decided(decided)
 
     return on_final
+
+
+def recover_documents(claims: ClaimStore, documents: DocumentService, on_final: OnFinal) -> None:
+    """켜질 때 빠진 결재 문서를 다시 만든다. 결재 직후 서버가 꺼졌으면 문서가 없을 수 있다."""
+    try:
+        decided = {c.claim_no: c for c in claims.list_where(statuses=FINAL)}
+        for claim_no in documents.without_document(list(decided)):
+            if history := claims.history(claim_no):
+                log.warning("빠진 결재 문서를 다시 만듭니다: %s", claim_no)
+                on_final(decided[claim_no], history)
+    except psycopg.Error as exc:
+        log.warning("빠진 결재 문서를 확인하지 못했습니다 (%s)", exc)
 
 
 def build_counter() -> Counter:

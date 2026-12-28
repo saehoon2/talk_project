@@ -50,7 +50,7 @@ def test_확인하고_실행한다(agent_http: TestClient, expired_session: Sess
     reply = client.chat("lee에게 '자료 보냈어요' 알려 줘")
     assert reply.pending is not None
     assert client.confirm(reply.pending.action_id).decision == "executed"
-    with pytest.raises(AgentError, match="확인할 작업이 없습니다"):
+    with pytest.raises(AgentError, match="이미 처리했거나"):
         client.confirm(reply.pending.action_id)
 
 

@@ -90,6 +90,8 @@ class DocumentStore(Protocol):
 
     def get(self, doc_no: str) -> Document | None: ...
 
+    def doc_nos(self) -> set[str]: ...
+
     def search(self, filters: Filters) -> list[Document]: ...
 
     def add_export(self, record: ExportRecord) -> None: ...
@@ -105,6 +107,9 @@ class MemoryDocumentStore:
 
     def get(self, doc_no: str) -> Document | None:
         return self._docs.get(doc_no)
+
+    def doc_nos(self) -> set[str]:
+        return set(self._docs)
 
     def search(self, filters: Filters) -> list[Document]:
         found = [d for d in self._docs.values() if filters.match(d.claim)]

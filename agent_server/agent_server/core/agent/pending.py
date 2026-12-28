@@ -1,8 +1,12 @@
 """대기 행동: 사람의 확인이 필요해 실행하지 않고 맡겨 둔 도구 호출. 버튼을 누르면 꺼내 실행한다."""
 
 import secrets
+import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Protocol
+
+TTL_SECONDS = 24 * 60 * 60  # 하루가 지난 확인 버튼은 누를 수 없다. 그사이 사정이 바뀌었을 수 있다
 
 
 @dataclass(frozen=True)
@@ -27,14 +31,20 @@ class PendingStore(Protocol):
 class MemoryPendingStore:
     """테스트·연습용. 서버를 끄면 맡겨 둔 행동이 사라진다."""
 
-    def __init__(self) -> None:
-        self._items: dict[str, PendingAction] = {}
+    def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
+        self._clock = clock
+        self._items: dict[str, tuple[PendingAction, float]] = {}
 
     def add(self, action: PendingAction) -> None:
-        self._items[action.action_id] = action
+        self._items = {k: v for k, v in self._items.items() if self._fresh(v[1])}
+        self._items[action.action_id] = (action, self._clock())
 
     def take(self, action_id: str, user_id: str) -> PendingAction | None:
-        action = self._items.get(action_id)
-        if action is None or action.user_id != user_id:
-            return None  # 없는 행동이거나, 남의 행동
-        return self._items.pop(action_id)
+        action, at = self._items.get(action_id, (None, 0.0))
+        if action is None or action.user_id != user_id or not self._fresh(at):
+            return None  # 없는 행동이거나, 남의 행동이거나, 하루가 지난 행동
+        del self._items[action_id]
+        return action
+
+    def _fresh(self, at: float) -> bool:
+        return self._clock() - at < TTL_SECONDS

@@ -38,3 +38,16 @@ def test_대기_행동은_주인만_한_번_꺼낸다() -> None:
     assert store.take("act_1", "lee") is None  # 남의 행동
     assert store.take("act_1", "kim") == action
     assert store.take("act_1", "kim") is None  # 이미 꺼냄
+
+
+def test_하루가_지난_대기_행동은_꺼낼_수_없고_다음에_지워진다() -> None:
+    assert DSN is not None
+    store = PostgresPendingStore(DSN)
+    store.add(PendingAction("act_old", "kim", "submit_claim", {}, "need_confirm"))
+    with psycopg.connect(DSN) as conn:
+        conn.execute("UPDATE pending_actions SET created_at = now() - interval '25 hours'")
+    assert store.take("act_old", "kim") is None
+    store.add(PendingAction("act_new", "kim", "submit_claim", {}, "need_confirm"))
+    with psycopg.connect(DSN) as conn:
+        rows = conn.execute("SELECT action_id FROM pending_actions").fetchall()
+    assert rows == [("act_new",)]

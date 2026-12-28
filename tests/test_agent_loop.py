@@ -5,7 +5,7 @@ from typing import Any
 
 import pytest
 from agent_server.core.agent.loop import GAVE_UP, UNAVAILABLE, Agent, describe
-from agent_server.core.agent.pending import MemoryPendingStore
+from agent_server.core.agent.pending import TTL_SECONDS, MemoryPendingStore, PendingAction
 from agent_server.core.audit import MemoryAuditLog
 from agent_server.core.harness.context import CallContext
 from agent_server.core.harness.levels import Level
@@ -105,3 +105,14 @@ def test_도구_설명에는_Pydantic이_만든_입력_형식이_들어간다(re
     assert (read.name, read.description) == ("read_note", "읽기")
     assert read.parameters["properties"]["text"]["type"] == "string"
     assert send.parameters["required"] == ["text"]
+
+
+def test_하루가_지난_확인은_누를_수_없다() -> None:
+    now = [0.0]
+    store = MemoryPendingStore(clock=lambda: now[0])
+    for action_id in ("act_1", "act_2"):
+        store.add(PendingAction(action_id, "kim", "submit_claim", {}, "need_confirm"))
+    now[0] = TTL_SECONDS - 1
+    assert store.take("act_1", "kim") is not None
+    now[0] = TTL_SECONDS
+    assert store.take("act_2", "kim") is None

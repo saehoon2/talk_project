@@ -14,6 +14,8 @@ from agent_server.core.tracing import current_request_id
 from agent_server.present import action_result, cards_of, cites_of, pending_of
 from agent_server.security import claims_dependency
 
+EXPIRED = "이미 처리했거나 하루가 지난 확인이에요. 다시 말씀해 주세요"
+
 
 def create_app(public_key_pem: bytes, agent: Agent, limiter: RateLimiter | None = None) -> FastAPI:
     app = FastAPI(title="하네스톡 업무도우미 서버")
@@ -53,13 +55,13 @@ def create_app(public_key_pem: bytes, agent: Agent, limiter: RateLimiter | None 
     @app.post("/agent/actions/{action_id}/confirm")
     def confirm(action_id: str, claims: Claims) -> ActionResult:
         result = agent.confirm(context(claims), action_id)
-        if result is None:  # 없는 번호, 남의 행동, 이미 처리한 행동
-            raise HTTPException(status.HTTP_404_NOT_FOUND, "확인할 작업이 없습니다")
+        if result is None:  # 없는 번호, 남의 행동, 이미 처리했거나 지난 행동
+            raise HTTPException(status.HTTP_404_NOT_FOUND, EXPIRED)
         return action_result(result)
 
     @app.post("/agent/actions/{action_id}/reject", status_code=status.HTTP_204_NO_CONTENT)
     def reject(action_id: str, claims: Claims) -> None:
         if not agent.reject(context(claims), action_id):
-            raise HTTPException(status.HTTP_404_NOT_FOUND, "확인할 작업이 없습니다")
+            raise HTTPException(status.HTTP_404_NOT_FOUND, EXPIRED)
 
     return app

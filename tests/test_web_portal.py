@@ -103,7 +103,7 @@ def test_확인_대기_버튼을_누르면_실행된다(portal: TestClient) -> N
     done = portal.post(f"/chat/actions/{action}/confirm")
     assert "제출했어요. 청구 번호 EX-0001" in done.text
     again = portal.post(f"/chat/actions/{action}/confirm")
-    assert "확인할 작업이 없습니다" in again.text
+    assert "이미 처리했거나" in again.text
 
 
 def test_글자는_HTML로_해석되지_않는다(portal: TestClient) -> None:

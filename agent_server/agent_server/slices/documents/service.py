@@ -63,6 +63,11 @@ class DocumentService:
         """결재 슬라이스가 '결재가 끝났다'고 알려 주는 곳(조립 지점이 잇는다). 일은 큐로 넘긴다."""
         self._queue.submit(lambda: self.make(claim))
 
+    def without_document(self, claim_nos: list[str]) -> list[str]:
+        """결재는 끝났는데 문서가 없는 청구. 문서를 만들기 전에 서버가 꺼지면 생긴다."""
+        made = self._store.doc_nos()
+        return [n for n in claim_nos if doc_no_for(n) not in made]
+
     def make(self, claim: DecidedClaim) -> Document:
         doc_no = doc_no_for(claim.claim_no)
         existing = self._store.get(doc_no)

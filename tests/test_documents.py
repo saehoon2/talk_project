@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from agent_server.core.audit import MemoryAuditLog
 from agent_server.core.jobs import InlineJobQueue, ThreadJobQueue
 from agent_server.core.notify import MemoryNotifier
-from agent_server.main import document_hook
+from agent_server.main import document_hook, recover_documents
 from agent_server.slices.approval.store import Claim, MemoryClaimStore
 from agent_server.slices.approval.workflow import ApprovalService
 from agent_server.slices.documents.bundle import _draw, bundle_pdf, to_csv
@@ -136,3 +136,25 @@ def test_합본_목차의_쪽_번호는_여러_쪽짜리_문서가_있어도_맞
     assert pages[0] == 3  # 45건이면 목차가 두 쪽이다
     assert pages[1] > 4  # 첫 문서가 여러 쪽이라 뒤가 밀린다
     assert pages[-1] - pages[1] == len(docs) - 2
+
+
+def test_결재_직후_꺼져_빠진_문서는_다시_켤_때_만든다() -> None:
+    claims, store = MemoryClaimStore(), MemoryDocumentStore()
+    approvals = ApprovalService(claims, MemoryNotifier())  # 문서를 만들기 전에 꺼진 상황
+    claim_no = approvals.submit(
+        user_id="kim",
+        dept="영업팀",
+        category="meal",
+        amount=180_000,
+        receipt_id="r-1124",
+        exception=False,
+        reason="",
+    )["claim_no"]
+    approvals.decide(claim_no, 1, "approve", actor="lee", role="team_lead", dept="영업팀")
+    assert store.doc_nos() == set()
+    audit = MemoryAuditLog()
+    documents = DocumentService(store, audit, InlineJobQueue())
+    recover_documents(claims, documents, document_hook(documents))
+    recover_documents(claims, documents, document_hook(documents))  # 또 켜도 하나뿐이다
+    assert store.doc_nos() == {"DOC-0001"}
+    assert [r.tool for r in audit.records] == ["make_document"]
