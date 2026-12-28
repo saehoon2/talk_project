@@ -6,9 +6,12 @@ LLM은 사유가 없으면 그럴듯하게 채워 넣을 때가 있다. 지시�
 
 import re
 
+from agent_server.policies.categories import CATEGORIES, METRO
+
+_NAMES = "|".join([*METRO, *(word for c in CATEGORIES.values() for word in c.words)])
 CLAIM_WORDS = re.compile(
-    r"서울|부산|대구|인천|광주|대전|울산|출장|숙박비?|호텔|택시비?|점심|저녁|식대|영수증|경비|청구|"
-    r"예외|승인|요청|한도|초과|규정|사유|금액|r-[a-z0-9]+|[0-9,]+|만|천|원|박|명"
+    rf"숙박비|택시비|{_NAMES}|출장|영수증|경비|청구|예외|승인|요청|한도|초과|규정|사유|금액|"
+    r"r-[a-z0-9]+|[0-9,]+|만|천|원|박|명"
 )
 MIN_LETTERS = 4
 MIN_OVERLAP = 0.5

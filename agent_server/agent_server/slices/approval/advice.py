@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 
+from agent_server.policies.categories import CATEGORIES
 from agent_server.policies.loader import claim_days
 from agent_server.slices.approval.store import Claim
 
@@ -25,7 +26,9 @@ def advise(claim: Claim, others: list[Claim]) -> Advice:
         cites.append(str(d["exception_cite"]))
         verdict = "확인 필요"
     else:
-        per = f"1인당 {claim.amount // d['people']:,}원, " if claim.category == "meal" else ""
+        kind = CATEGORIES.get(claim.category)
+        shared = kind is not None and kind.counts == "people"
+        per = f"1인당 {claim.amount // d['people']:,}원, " if shared else ""
         reasons.append(f"{per}한도 이내 ({d['basis']})")
     same_day = [
         o

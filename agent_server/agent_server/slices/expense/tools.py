@@ -5,18 +5,19 @@
 """
 
 from datetime import date
-from typing import Any, Protocol
+from typing import Annotated, Any, Protocol
 
-from pydantic import BaseModel, Field
+from pydantic import AfterValidator, BaseModel, Field
 from shared.claims import Role
 
 from agent_server.core.harness.context import CallContext
 from agent_server.core.harness.levels import Level
 from agent_server.core.harness.registry import ToolRegistry, ToolSpec
+from agent_server.policies.categories import CATEGORIES, known
 from agent_server.policies.loader import claim_days
 from agent_server.slices.expense.reason import said_by_user
 from agent_server.slices.expense.receipt import ReceiptReader, verify
-from agent_server.slices.expense.rules import Category, check_limit
+from agent_server.slices.expense.rules import check_limit
 
 STAFF: frozenset[Role] = frozenset({"employee", "team_lead", "finance", "admin"})
 
@@ -45,8 +46,18 @@ class ReceiptInput(BaseModel):
     amount: int | None = Field(default=None, gt=0, description="사용자가 말한 금액(원)")
 
 
+CategoryKey = Annotated[
+    str,
+    AfterValidator(known),
+    Field(
+        description="·".join(f"{c.key}({c.name})" for c in CATEGORIES.values()),
+        json_schema_extra={"enum": list(CATEGORIES)},  # LLM에게 고를 수 있는 값을 알려 준다
+    ),
+]
+
+
 class LimitInput(BaseModel):
-    category: Category = Field(description="meal(접대 식대)·taxi(택시)·lodging(숙박)")
+    category: CategoryKey
     amount: int = Field(gt=0)
     people: int = Field(default=1, ge=1, le=50)
     nights: int = Field(default=1, ge=1, le=30)

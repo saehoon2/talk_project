@@ -13,10 +13,10 @@ from fpdf.enums import TableCellFillMode
 from fpdf.fonts import FontFace
 from PIL import Image
 
+from agent_server.policies.categories import CATEGORIES, category_name
 from agent_server.slices.documents.store import KST, DecidedClaim, HistoryLine, Scan
 
 FONT = os.environ.get("HTK_PDF_FONT", "/usr/share/fonts/truetype/nanum/NanumGothic.ttf")
-CATEGORY_NAMES = {"meal": "접대비(식대)", "taxi": "교통비(택시)", "lodging": "숙박비"}
 STATUS_NAMES = {"approved": "승인", "rejected": "반려"}
 STEP_NAMES = {
     "": "-",
@@ -107,15 +107,16 @@ def _application(claim: DecidedClaim) -> list[tuple[str, str]]:
     rows = [
         ("청구 번호", claim.claim_no),
         ("신청자", f"{claim.name(claim.user_id)} ({claim.dept})"),
-        ("항목", CATEGORY_NAMES.get(claim.category, claim.category)),
+        ("항목", category_name(claim.category)),
         ("금액", f"{claim.amount:,}원"),
     ]
     if d:
         rows.append(("사용일 · 가맹점", f"{d['receipt_date']} · {d['merchant']}"))
-        if claim.category == "meal":
+        kind = CATEGORIES.get(claim.category)
+        if kind and kind.counts == "people":
             each = claim.amount // d["people"]
             rows.append(("참석 인원", f"{d['people']}명 (1인당 {each:,}원)"))
-        if claim.category == "lodging":
+        if kind and kind.counts == "nights":
             rows.append(("숙박", f"{d['city'] or '그 밖의 지역'} {d['nights']}박"))
     if claim.reason:
         rows.append(("예외 사유", claim.reason))

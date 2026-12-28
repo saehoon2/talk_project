@@ -8,12 +8,20 @@ from typing import Annotated, Literal
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
-from shared.agent_api import ActionResult, ClaimOut, DecideRequest, PolicyOut, ReceiptOut
+from shared.agent_api import (
+    ActionResult,
+    CategoryOut,
+    ClaimOut,
+    DecideRequest,
+    PolicyOut,
+    ReceiptOut,
+)
 from shared.claims import TokenClaims
 
 from agent_server.core.guard import RateLimiter
 from agent_server.core.harness.context import CallContext
 from agent_server.core.harness.runner import Decision, Harness
+from agent_server.policies.categories import CATEGORIES
 from agent_server.policies.loader import policies
 from agent_server.policies.pdf import render_policy
 from agent_server.present import action_result, claim_out
@@ -104,6 +112,10 @@ def create_work_router(
         return action_result(
             harness.call(by_human(claims), TOOLS[action], {**args, "version": body.version})
         )
+
+    @router.get("/categories")
+    def category_list(_claims: Claims) -> list[CategoryOut]:
+        return [CategoryOut(key=c.key, name=c.name) for c in CATEGORIES.values()]
 
     @router.get("/policies")
     def policy_list(_claims: Claims) -> list[PolicyOut]:

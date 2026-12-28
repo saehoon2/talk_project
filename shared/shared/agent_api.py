@@ -92,6 +92,13 @@ class DecideRequest(BaseModel):
     comment: str = Field(default="", max_length=300)
 
 
+class CategoryOut(BaseModel):
+    """경비 항목. 화면은 이름을 따로 갖지 않고 서버에서 받아 쓴다."""
+
+    key: str
+    name: str
+
+
 class PolicyOut(BaseModel):
     title: str
     number: str

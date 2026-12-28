@@ -136,6 +136,7 @@ def test_결재가_끝나면_문서함에_문서가_생긴다(portal: TestClient
     login(portal, "park")
     page = portal.get("/admin/documents", params={"status": "approved"})
     assert "DOC-0001" in page.text and "180,000원" in page.text
+    assert page.text.count("접대비(식대)") == 2  # 고르는 칸과 표: 이름은 서버에서 받는다
     pdf = portal.get("/documents/DOC-0001.pdf")
     assert pdf.headers["content-type"] == "application/pdf"
     assert pdf.content.startswith(b"%PDF")

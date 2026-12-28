@@ -226,7 +226,10 @@ def create_app(backend: Backend, public_key_pem: bytes, secure_cookie: bool = Fa
             return page(request, "forbidden.html", who)
         rows = backend.documents(who.token, query)
         params = request.url.query  # 같은 검색 조건으로 내려받기 링크를 만든다
-        return page(request, "documents.html", who, rows=rows, query=query, params=params)
+        kinds = backend.categories(who.token)
+        return page(
+            request, "documents.html", who, rows=rows, query=query, params=params, kinds=kinds
+        )
 
     @app.get("/admin/documents/export", response_model=None)
     def export(request: Request) -> Response:

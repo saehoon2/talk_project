@@ -9,9 +9,9 @@ import re
 from typing import Any
 
 from agent_server.core.llm.base import LLMReply, Message, ToolCall, ToolInfo
+from agent_server.policies.categories import CATEGORIES, METRO
 from agent_server.slices.demo.brain import RuleLLM
 
-METRO = ("서울", "부산", "대구", "인천", "광주", "대전", "울산")
 FINISHING = (
     "submit_claim",
     "request_exception",
@@ -21,11 +21,6 @@ FINISHING = (
     "answer_fix",
 )
 RECEIPT = re.compile(r"\b(r-[a-z0-9]+)")
-CATEGORY_WORDS = {
-    "meal": ("점심", "저녁", "식대", "식사"),
-    "taxi": ("택시",),
-    "lodging": ("숙박", "호텔"),
-}
 
 
 def parse_won(text: str) -> int | None:
@@ -39,9 +34,7 @@ def parse_won(text: str) -> int | None:
 
 def claim_args(text: str, amount: int) -> dict[str, Any]:
     """문장에서 청구 종류·인원·박수·도시·심야 여부를 뽑는다."""
-    category = next(
-        (c for c, words in CATEGORY_WORDS.items() if any(w in text for w in words)), "meal"
-    )
+    category = next((c.key for c in CATEGORIES.values() if any(w in text for w in c.words)), "meal")
     people = re.search(r"(\d+)\s*명", text)
     nights = re.search(r"(\d+)\s*박", text)
     return {

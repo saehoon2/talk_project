@@ -10,6 +10,7 @@ from shared.admin_api import AuditRow, DocumentQuery, DocumentRow
 from shared.claims import TokenClaims
 
 from agent_server.core.audit import AuditReader
+from agent_server.policies.categories import category_name
 from agent_server.security import claims_dependency
 from agent_server.slices.documents.service import (
     DocumentAccessError,
@@ -94,6 +95,7 @@ def _row(document: Document) -> DocumentRow:
         user_id=c.user_id,
         dept=c.dept,
         category=c.category,
+        category_name=category_name(c.category),
         amount=c.amount,
         status=c.status,  # type: ignore[arg-type]
         decided_at=c.decided_at,

@@ -23,6 +23,7 @@ class DocumentRow(BaseModel):
     user_id: str
     dept: str
     category: str
+    category_name: str
     amount: int
     status: Literal["approved", "rejected"]  # 결재가 끝난 청구만 문서가 된다
     decided_at: datetime

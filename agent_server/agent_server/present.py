@@ -11,8 +11,9 @@ from shared.agent_api import ActionResult, Card, CardRow, ClaimOut, PendingOut
 from agent_server.core.agent.loop import ToolUse, TurnResult
 from agent_server.core.harness.context import CallContext
 from agent_server.core.harness.runner import HarnessResult
+from agent_server.policies.categories import CATEGORIES
 from agent_server.slices.approval.workflow import name, route
-from agent_server.slices.expense.rules import CATEGORY_NAMES, check_limit
+from agent_server.slices.expense.rules import check_limit
 
 DECIDE = {"approve_claim": "승인", "reject_claim": "반려", "ask_fix": "보완 요청"}
 LIMIT_KEYS = ("category", "amount", "people", "nights", "city", "late_night")
@@ -24,9 +25,9 @@ def won(amount: int) -> str:
 
 def claim_out(c: dict[str, Any]) -> ClaimOut:
     d = c["details"]
-    titles = {"meal": "거래처 식대", "taxi": "업무 택시", "lodging": "출장 숙박"}
-    title = titles.get(c["category"], c["category"])
-    if c["category"] == "lodging" and d.get("city"):
+    kind = CATEGORIES.get(c["category"])
+    title = kind.title if kind else c["category"]
+    if kind and kind.counts == "nights" and d.get("city"):
         title = f"{d['city']} {title}"
     steps = ["제출", "팀장", *(["재무팀"] if c["exception"] else []), "완료"]
     at = {"submitted": 1, "finance_review": len(steps) - 2, "approved": len(steps) - 1}
@@ -97,10 +98,12 @@ def _receipt_card(r: dict[str, Any], policy: ToolUse | None) -> Card:
     if policy is not None and policy.result.output["within"]:
         out, args = policy.result.output, policy.args
         people = args.get("people", 1)
-        meal = args.get("category") == "meal"
-        value = f"{won(args['amount'] // people)} ({people}명)" if meal else won(args["amount"])
+        per_person = CATEGORIES[args["category"]].counts == "people"
+        value = (
+            f"{won(args['amount'] // people)} ({people}명)" if per_person else won(args["amount"])
+        )
         text = f"{value} — 한도 {out['basis']}"
-        label = "1인당" if meal else "한도"
+        label = "1인당" if per_person else "한도"
         rows.append(CardRow(label=label, value=text, badge="규정 충족", tone="ok"))
         cites = [out["cite"]]
     return Card(title="영수증 인식 결과", note="청구 내용과 대조", rows=rows, cites=cites)
@@ -191,14 +194,15 @@ def _claim_text(exception: bool) -> str:
 
 
 def _claim_rows(args: dict[str, Any], ctx: CallContext, exception: bool) -> list[CardRow]:
+    kind = CATEGORIES[args["category"]]
     limit = check_limit(**{k: args[k] for k in LIMIT_KEYS if k in args})
     rows = [
-        CardRow(label="항목", value=CATEGORY_NAMES[args["category"]]),
+        CardRow(label="항목", value=kind.name),
         CardRow(label="금액", value=won(args["amount"])),
     ]
-    if args["category"] == "meal":
+    if kind.counts == "people":
         rows.append(CardRow(label="참석", value=f"{args.get('people', 1)}명"))
-    if args["category"] == "lodging":
+    if kind.counts == "nights":
         place = args.get("city") or "그 밖의 지역"
         rows.append(CardRow(label="숙박", value=f"{place} {args.get('nights', 1)}박"))
     over = f" — {won(limit.over_by)} 초과" if limit.over_by else ""

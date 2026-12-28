@@ -3,6 +3,7 @@
 import re
 
 import pytest
+from agent_server.policies.categories import CATEGORIES, category_name, check
 from agent_server.policies.loader import PolicyFormatError, claim_days, limits, parse, policies
 from agent_server.policies.pdf import render_policy
 from agent_server.slices.expense.rules import check_limit
@@ -48,3 +49,20 @@ def test_PDF는_다시_만들어도_같다() -> None:
 
 def test_청구_기한도_규정_글에서_읽는다() -> None:
     assert claim_days() == 30 and "30일 안에" in BY_CITE["경비규정 제22조"]
+
+
+def test_항목과_한도표가_어긋나면_켜지지_않는다() -> None:
+    all_of_them, table = list(CATEGORIES.values()), set(limits())
+    assert check(all_of_them, table) == CATEGORIES
+    with pytest.raises(PolicyFormatError, match="쓰지 않는 한도: book"):
+        check(all_of_them, table | {"book"})  # 규정에만 넣고 항목을 빠뜨림
+    with pytest.raises(PolicyFormatError, match="없는 한도: taxi_night"):
+        check(all_of_them, table - {"taxi_night"})  # 규정에서 지웠는데 항목이 아직 씀
+    with pytest.raises(PolicyFormatError, match="겹침"):
+        check([*all_of_them, all_of_them[0]], table)
+
+
+def test_모르는_항목은_다른_항목의_한도로_계산하지_않는다() -> None:
+    with pytest.raises(KeyError):
+        check_limit("book", 90_000)
+    assert category_name("old") == "old"  # 없어진 항목의 옛 청구도 볼 수는 있다

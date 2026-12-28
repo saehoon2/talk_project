@@ -8,7 +8,15 @@ from typing import Any
 import httpx
 from pydantic import ValidationError
 from shared.admin_api import AuditRow, DocumentQuery, DocumentRow
-from shared.agent_api import ActionResult, ChatReply, ChatRequest, ClaimOut, PolicyOut, ReceiptOut
+from shared.agent_api import (
+    ActionResult,
+    CategoryOut,
+    ChatReply,
+    ChatRequest,
+    ClaimOut,
+    PolicyOut,
+    ReceiptOut,
+)
 from shared.auth_api import LoginRequest, MeResponse, TokenResponse
 
 
@@ -51,6 +59,10 @@ class Backend:
         body = {"version": version, "comment": comment}
         resp = _send(self._agent, "POST", f"/agent/claims/{claim_no}/{action}", token, json=body)
         return ActionResult.model_validate(resp.json())
+
+    def categories(self, token: str) -> list[CategoryOut]:
+        rows = _send(self._agent, "GET", "/agent/categories", token).json()
+        return [CategoryOut.model_validate(row) for row in rows]
 
     def policies(self, token: str) -> list[PolicyOut]:
         rows = _send(self._agent, "GET", "/agent/policies", token).json()

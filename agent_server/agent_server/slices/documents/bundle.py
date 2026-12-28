@@ -7,8 +7,8 @@ from datetime import datetime
 
 from fpdf import FPDF
 
+from agent_server.policies.categories import category_name
 from agent_server.slices.documents.render import (
-    CATEGORY_NAMES,
     STATUS_NAMES,
     draw_document,
     new_pdf,
@@ -47,7 +47,7 @@ def _draw(
     pdf.ln(4)
     for page, doc in zip(pages, docs, strict=True):
         c = doc.claim
-        category = CATEGORY_NAMES.get(c.category, c.category)
+        category = category_name(c.category)
         words = [doc.doc_no, c.claim_no, c.name(c.user_id), category]
         words += [f"{c.amount:,}원", STATUS_NAMES[c.status]]
         pdf.cell(150, 7, "  ".join(words))
@@ -74,7 +74,7 @@ def to_csv(docs: list[Document]) -> str:
                 c.claim_no,
                 c.name(c.user_id),
                 c.dept,
-                CATEGORY_NAMES.get(c.category, c.category),
+                category_name(c.category),
                 c.amount,
                 STATUS_NAMES[c.status],
                 decided,

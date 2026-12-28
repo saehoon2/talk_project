@@ -10,8 +10,9 @@ from datetime import UTC, datetime
 
 from agent_server.core.audit import AuditLog, AuditRecord
 from agent_server.core.jobs import JobQueue
+from agent_server.policies.categories import CATEGORIES
 from agent_server.slices.documents.bundle import bundle_pdf, to_csv
-from agent_server.slices.documents.render import CATEGORY_NAMES, STATUS_NAMES, render_document
+from agent_server.slices.documents.render import STATUS_NAMES, render_document
 from agent_server.slices.documents.store import (
     DecidedClaim,
     Document,
@@ -145,5 +146,5 @@ def _describe(filters: Filters) -> str:
         "category": "항목",
         "status": "결과",
     }
-    words = {**CATEGORY_NAMES, **STATUS_NAMES}
+    words = {**{c.key: c.name for c in CATEGORIES.values()}, **STATUS_NAMES}
     return ", ".join(f"{names[k]} {words.get(v, v)}" for k, v in _plain(filters).items()) or "전체"

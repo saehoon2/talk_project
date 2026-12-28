@@ -4,17 +4,9 @@
 """
 
 from dataclasses import dataclass
-from typing import Literal
 
+from agent_server.policies.categories import CATEGORIES, Spend
 from agent_server.policies.loader import limits
-
-Category = Literal["meal", "taxi", "lodging"]  # 접대 식대 · 택시 · 숙박
-CATEGORY_NAMES: dict[Category, str] = {
-    "meal": "접대비(식대)",
-    "taxi": "교통비(택시)",
-    "lodging": "숙박비",
-}
-METRO = ("서울", "부산", "대구", "인천", "광주", "대전", "울산")  # 서울·광역시
 
 
 @dataclass(frozen=True)
@@ -28,22 +20,20 @@ class LimitCheck:
 
 
 def check_limit(
-    category: Category,
+    category: str,
     amount: int,
     people: int = 1,
     nights: int = 1,
     city: str = "",
     late_night: bool = False,
 ) -> LimitCheck:
-    if category == "meal":
-        rule, count = limits()["meal"], people
-        basis = f"1인 {rule.amount:,}원 × {people}명"
-    elif category == "taxi":
-        rule, count = limits()["taxi_night" if late_night else "taxi"], 1
-        basis = f"1회 {rule.amount:,}원" + (" (23시 이후)" if late_night else "")
-    else:
-        rule, count = limits()["lodging_metro" if city in METRO else "lodging_other"], nights
-        basis = f"1박 {rule.amount:,}원 × {nights}박"
+    kind = CATEGORIES[category]
+    key = kind.choose(Spend(city, late_night))
+    rule = limits()[key]
+    count, times = {"people": (people, f" × {people}명"), "nights": (nights, f" × {nights}박")}.get(
+        kind.counts, (1, "")
+    )
+    basis = f"{rule.unit} {rule.amount:,}원{times}{kind.notes.get(key, '')}"
     limit = rule.amount * count
     over = max(0, amount - limit)
     return LimitCheck(limit, over == 0, over, basis, rule.cite, rule.exception_cite)
