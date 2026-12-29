@@ -2,8 +2,10 @@
 
 import pytest
 from agent_server.core.notify import MemoryNotifier
+from agent_server.slices.approval.org import SAMPLE_ORG, FixedPeople, Org, PeopleError
 from agent_server.slices.approval.store import ConflictError, MemoryClaimStore
-from agent_server.slices.approval.workflow import ApprovalError, ApprovalService, route
+from agent_server.slices.approval.workflow import ApprovalError, ApprovalService
+from shared.auth_api import UserSummary
 
 
 @pytest.fixture
@@ -13,7 +15,7 @@ def notifier() -> MemoryNotifier:
 
 @pytest.fixture
 def service(notifier: MemoryNotifier) -> ApprovalService:
-    return ApprovalService(MemoryClaimStore(), notifier)
+    return ApprovalService(MemoryClaimStore(), notifier, SAMPLE_ORG)
 
 
 def submit(service: ApprovalService, receipt_id: str, amount: int, exception: bool = False) -> str:
@@ -139,7 +141,7 @@ def test_팀장이_없거나_결재자_본인이어도_청구할_수_있다(
         exception=False,
         reason="",
     )
-    assert route(user, dept, False) == steps
+    assert [" ".join(s) for s in SAMPLE_ORG.approvers(user, dept, False)] == steps
     assert notifier.sent[-1][0] == approver
     assert [c["claim_no"] for c in service.inbox(role, "")] == [claim["claim_no"]]
     other = "finance" if role == "admin" else "admin"
@@ -150,3 +152,22 @@ def test_팀장이_없거나_결재자_본인이어도_청구할_수_있다(
         service.decide(claim["claim_no"], 1, "approve", actor=user, role=role, dept=dept)
     done = service.decide(claim["claim_no"], 1, "approve", actor=approver, role=role, dept="")
     assert done["status"] == "approved"
+
+
+def test_팀장이_바뀌면_코드를_고치지_않아도_새_팀장에게_간다(notifier: MemoryNotifier) -> None:
+    people = [p for p in FixedPeople().all() if p.username != "lee"]
+    jung = UserSummary(username="jung", display_name="정하늘", role="team_lead", dept="영업팀")
+    service = ApprovalService(MemoryClaimStore(), notifier, Org(FixedPeople([*people, jung])))
+    submit(service, "r-1124", 180_000)
+    assert notifier.sent[-1][0] == "jung"
+
+
+def test_심사할_사람이_없으면_상태를_바꾸기_전에_멈춘다(notifier: MemoryNotifier) -> None:
+    store = MemoryClaimStore()
+    claim_no = submit(ApprovalService(store, notifier, SAMPLE_ORG), "r-1", 210_000, exception=True)
+    no_finance = [p for p in FixedPeople().all() if p.role != "finance"]
+    service = ApprovalService(store, notifier, Org(FixedPeople(no_finance)))
+    with pytest.raises(PeopleError):
+        service.decide(claim_no, 1, "approve", actor="lee", role="team_lead", dept="영업팀")
+    found = store.get(claim_no)
+    assert found is not None and (found.status, found.version) == ("submitted", 1)

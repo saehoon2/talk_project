@@ -8,6 +8,7 @@ from agent_server.core.audit import MemoryAuditLog
 from agent_server.core.jobs import InlineJobQueue, ThreadJobQueue
 from agent_server.core.notify import MemoryNotifier
 from agent_server.main import document_hook, recover_documents
+from agent_server.slices.approval.org import SAMPLE_ORG
 from agent_server.slices.approval.store import Claim, MemoryClaimStore
 from agent_server.slices.approval.workflow import ApprovalService
 from agent_server.slices.documents.bundle import _draw, bundle_pdf, to_csv
@@ -62,7 +63,9 @@ def test_결재가_끝나면_조립_지점을_거쳐_문서가_생긴다() -> No
     queue = ThreadJobQueue()  # 실제 서버와 같은 일꾼 스레드
     documents = DocumentService(store, MemoryAuditLog(), queue)
     claims = MemoryClaimStore()
-    service = ApprovalService(claims, MemoryNotifier(), document_hook(documents))
+    service = ApprovalService(
+        claims, MemoryNotifier(), SAMPLE_ORG, document_hook(documents, SAMPLE_ORG)
+    )
     service.submit(
         user_id="kim",
         dept="영업팀",
@@ -84,7 +87,9 @@ def test_반려도_문서가_되고_진행_중인_결재는_아니다() -> None:
     store = MemoryDocumentStore()
     documents = DocumentService(store, MemoryAuditLog(), InlineJobQueue())
     claims = MemoryClaimStore()
-    service = ApprovalService(claims, MemoryNotifier(), document_hook(documents))
+    service = ApprovalService(
+        claims, MemoryNotifier(), SAMPLE_ORG, document_hook(documents, SAMPLE_ORG)
+    )
     claims.add(Claim("", "kim", "영업팀", "lodging", 210_000, "r-hotel", True, "행사 기간"))
     claims.add(Claim("", "kim", "영업팀", "meal", 50_000, "r-1", False, ""))
     service.decide("EX-0001", 1, "approve", actor="lee", role="team_lead", dept="영업팀")
@@ -140,7 +145,8 @@ def test_합본_목차의_쪽_번호는_여러_쪽짜리_문서가_있어도_맞
 
 def test_결재_직후_꺼져_빠진_문서는_다시_켤_때_만든다() -> None:
     claims, store = MemoryClaimStore(), MemoryDocumentStore()
-    approvals = ApprovalService(claims, MemoryNotifier())  # 문서를 만들기 전에 꺼진 상황
+    # 문서를 만들기 전에 꺼진 상황
+    approvals = ApprovalService(claims, MemoryNotifier(), SAMPLE_ORG)
     claim_no = approvals.submit(
         user_id="kim",
         dept="영업팀",
@@ -154,7 +160,7 @@ def test_결재_직후_꺼져_빠진_문서는_다시_켤_때_만든다() -> Non
     assert store.doc_nos() == set()
     audit = MemoryAuditLog()
     documents = DocumentService(store, audit, InlineJobQueue())
-    recover_documents(claims, documents, document_hook(documents))
-    recover_documents(claims, documents, document_hook(documents))  # 또 켜도 하나뿐이다
+    recover_documents(claims, documents, document_hook(documents, SAMPLE_ORG))
+    recover_documents(claims, documents, document_hook(documents, SAMPLE_ORG))  # 또 켜도 하나뿐이다
     assert store.doc_nos() == {"DOC-0001"}
     assert [r.tool for r in audit.records] == ["make_document"]

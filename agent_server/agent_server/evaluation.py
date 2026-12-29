@@ -21,6 +21,7 @@ from agent_server.core.harness.runner import Decision, Harness, HarnessResult
 from agent_server.core.llm.base import LLM
 from agent_server.core.notify import MemoryNotifier
 from agent_server.main import build_registry
+from agent_server.slices.approval.org import SAMPLE_ORG
 from agent_server.slices.approval.store import MemoryClaimStore
 from agent_server.slices.expense.receipt import SampleReceiptReader
 from agent_server.slices.policy_qa.clauses import CLAUSES
@@ -58,7 +59,9 @@ def build_agent(
     """(준비용 규칙 두뇌, 채점할 두뇌, 감사 로그, 등록부). 두 두뇌는 하네스와 저장소를 함께 쓴다."""
     audit = MemoryAuditLog()
     index = index or MemoryPolicyIndex(CLAUSES, HashEmbedder())
-    registry = build_registry(MemoryNotifier(), MemoryClaimStore(), index, SampleReceiptReader())
+    registry = build_registry(
+        MemoryNotifier(), MemoryClaimStore(), index, SampleReceiptReader(), SAMPLE_ORG
+    )
     harness = Harness(registry, audit) if harness_on else NoHarness(registry, audit)
     tools, pending = describe(registry), MemoryPendingStore()
     check = PolicyGrounding() if harness_on else None  # 실제 서버와 같은 조건

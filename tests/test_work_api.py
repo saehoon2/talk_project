@@ -17,6 +17,7 @@ from agent_server.core.harness.runner import Harness
 from agent_server.core.notify import MemoryNotifier
 from agent_server.main import build_registry
 from agent_server.slices.approval.advice import advise
+from agent_server.slices.approval.org import SAMPLE_ORG
 from agent_server.slices.approval.store import Claim, MemoryClaimStore
 from agent_server.slices.expense.receipt import (
     ReceiptData,
@@ -64,7 +65,7 @@ def audit() -> MemoryAuditLog:
 def http(public_key: bytes, tmp_path: Path, files: FakeFiles, audit: MemoryAuditLog) -> TestClient:
     box = ReceiptBox(tmp_path, SampleReceiptReader(), files)
     index = MemoryPolicyIndex(CLAUSES, HashEmbedder())
-    registry = build_registry(MemoryNotifier(), MemoryClaimStore(), index, box)
+    registry = build_registry(MemoryNotifier(), MemoryClaimStore(), index, box, SAMPLE_ORG)
     harness = Harness(registry, audit)
     agent = Agent(
         WorkRuleLLM(),
@@ -73,8 +74,8 @@ def http(public_key: bytes, tmp_path: Path, files: FakeFiles, audit: MemoryAudit
         MemoryPendingStore(),
         memory=MemoryConversations(),
     )
-    app = create_app(public_key, agent)
-    app.include_router(create_work_router(public_key, harness, box))
+    app = create_app(public_key, agent, SAMPLE_ORG)
+    app.include_router(create_work_router(public_key, harness, box, SAMPLE_ORG))
     return TestClient(app)
 
 
@@ -279,10 +280,14 @@ def test_영수증을_너무_자주_올리면_막는다(public_key: bytes, tmp_p
     app = FastAPI()
     limiter = RateLimiter(MemoryCounter(), 2, 60, clock=lambda: 0.0)
     registry = build_registry(
-        MemoryNotifier(), MemoryClaimStore(), MemoryPolicyIndex([], HashEmbedder()), box
+        MemoryNotifier(),
+        MemoryClaimStore(),
+        MemoryPolicyIndex([], HashEmbedder()),
+        box,
+        SAMPLE_ORG,
     )
     harness = Harness(registry, MemoryAuditLog())
-    app.include_router(create_work_router(public_key, harness, box, limiter))
+    app.include_router(create_work_router(public_key, harness, box, SAMPLE_ORG, limiter))
     http, kim = TestClient(app), as_user("kim")
     codes = [http.post("/agent/receipts", content=PNG, headers=kim).status_code for _ in range(3)]
     assert codes == [200, 200, 429]
@@ -302,7 +307,9 @@ def test_올릴_권한이_없으면_파일도_저장하지_않는다(
 ) -> None:
     box, audit = ReceiptBox(tmp_path, SampleReceiptReader(), None), MemoryAuditLog()
     app = FastAPI()
-    app.include_router(create_work_router(public_key, Harness(ToolRegistry(), audit), box))
+    app.include_router(
+        create_work_router(public_key, Harness(ToolRegistry(), audit), box, SAMPLE_ORG)
+    )
     denied = TestClient(app).post("/agent/receipts", content=PNG, headers=as_user("kim"))
     assert denied.status_code == 403
     assert [r.decision for r in audit.records] == ["denied"]

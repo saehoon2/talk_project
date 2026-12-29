@@ -3,7 +3,8 @@
 import uuid
 from typing import Annotated
 
-from fastapi import Depends, FastAPI, HTTPException, status
+from fastapi import Depends, FastAPI, HTTPException, Request, status
+from fastapi.responses import JSONResponse
 from shared.agent_api import ActionResult, ChatReply, ChatRequest
 from shared.claims import TokenClaims
 
@@ -13,12 +14,20 @@ from agent_server.core.harness.context import CallContext
 from agent_server.core.tracing import current_request_id
 from agent_server.present import action_result, cards_of, cites_of, pending_of
 from agent_server.security import claims_dependency
+from agent_server.slices.approval.org import Org, PeopleError
 
 EXPIRED = "이미 처리했거나 하루가 지난 확인이에요. 다시 말씀해 주세요"
 
 
-def create_app(public_key_pem: bytes, agent: Agent, limiter: RateLimiter | None = None) -> FastAPI:
+def create_app(
+    public_key_pem: bytes, agent: Agent, org: Org, limiter: RateLimiter | None = None
+) -> FastAPI:
     app = FastAPI(title="하네스톡 업무도우미 서버")
+
+    @app.exception_handler(PeopleError)
+    def people_unknown(_request: Request, exc: PeopleError) -> JSONResponse:
+        """인증 서버가 꺼져 직원 정보를 못 얻음. 500 대신 이유를 알린다."""
+        return JSONResponse({"detail": str(exc)}, status.HTTP_503_SERVICE_UNAVAILABLE)
 
     def context(claims: TokenClaims) -> CallContext:
         """요청마다 새 번호를 붙이고, 누가 어떤 역할인지는 토큰에서만 가져온다."""
@@ -43,12 +52,12 @@ def create_app(public_key_pem: bytes, agent: Agent, limiter: RateLimiter | None 
         if body.receipt_id:  # 첨부 파일은 번호로만 알려 준다. 내용은 도구가 읽는다
             text += f"\n(첨부한 영수증 번호: {body.receipt_id})"
         turn = agent.run(ctx, text)
-        reply, pending = pending_of(turn, ctx)
+        reply, pending = pending_of(turn, ctx, org)
         return ChatReply(
             reply=reply,
             pending=pending,
             request_id=ctx.request_id,
-            cards=cards_of(turn),
+            cards=cards_of(turn, org),
             cites=cites_of(turn),
         )
 

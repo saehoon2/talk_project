@@ -12,7 +12,7 @@ from agent_server.core.agent.loop import ToolUse, TurnResult
 from agent_server.core.harness.context import CallContext
 from agent_server.core.harness.runner import HarnessResult
 from agent_server.policies.categories import CATEGORIES
-from agent_server.slices.approval.workflow import name, route
+from agent_server.slices.approval.org import Org
 from agent_server.slices.expense.rules import check_limit
 
 DECIDE = {"approve_claim": "승인", "reject_claim": "반려", "ask_fix": "보완 요청"}
@@ -23,13 +23,13 @@ def won(amount: int) -> str:
     return f"{amount:,}원"
 
 
-def claim_out(c: dict[str, Any]) -> ClaimOut:
+def claim_out(c: dict[str, Any], org: Org) -> ClaimOut:
     d = c["details"]
     kind = CATEGORIES.get(c["category"])
     title = kind.title if kind else c["category"]
     if kind and kind.counts == "nights" and d.get("city"):
         title = f"{d['city']} {title}"
-    approvers = [a.split(" ")[0] for a in route(c["user_id"], c["dept"], c["exception"])]
+    approvers = [title for title, _ in org.approvers(c["user_id"], c["dept"], c["exception"])]
     steps = ["제출", *approvers, "완료"]
     at = {"submitted": 1, "finance_review": len(steps) - 2, "approved": len(steps) - 1}
     limit = ""
@@ -39,7 +39,7 @@ def claim_out(c: dict[str, Any]) -> ClaimOut:
     return ClaimOut(
         claim_no=c["claim_no"],
         user_id=c["user_id"],
-        user_name=name(c["user_id"]),
+        user_name=org.name(c["user_id"]),
         title=title,
         amount=c["amount"],
         exception=c["exception"],
@@ -60,7 +60,7 @@ def claim_out(c: dict[str, Any]) -> ClaimOut:
     )
 
 
-def cards_of(turn: TurnResult) -> list[Card]:
+def cards_of(turn: TurnResult, org: Org) -> list[Card]:
     done = {u.tool: u for u in turn.uses if u.result.output}  # 같은 도구는 마지막 결과
     cards = []
     if receipt := done.get("read_receipt"):
@@ -70,7 +70,7 @@ def cards_of(turn: TurnResult) -> list[Card]:
     for tool, title in (("get_my_claims", "내 청구"), ("get_team_claims", "결재함")):
         deciding = turn.pending is not None and turn.pending.tool in DECIDE
         if (listed := done.get(tool)) and not deciding:
-            claims = [claim_out(c) for c in listed.result.output["claims"]]
+            claims = [claim_out(c, org) for c in listed.result.output["claims"]]
             cards.append(Card(title=title, note=f"{len(claims)}건", claims=claims))
     return cards
 
@@ -146,7 +146,7 @@ def cites_of(turn: TurnResult) -> list[str]:
     return [c for c in dict.fromkeys(found) if c in turn.reply or c.split(" ", 1)[1] in turn.reply]
 
 
-def pending_of(turn: TurnResult, ctx: CallContext) -> tuple[str, PendingOut | None]:
+def pending_of(turn: TurnResult, ctx: CallContext, org: Org) -> tuple[str, PendingOut | None]:
     """(할 말, 확인 카드). 사람이 버튼을 누르기 전에 무엇이 실행되는지 모두 보여 준다."""
     p = turn.pending
     if p is None:
@@ -155,7 +155,7 @@ def pending_of(turn: TurnResult, ctx: CallContext) -> tuple[str, PendingOut | No
     if p.tool in ("submit_claim", "request_exception"):
         exception = p.tool == "request_exception"
         seen = turn.uses[-1].result.output if turn.uses else {}
-        text, rows = _claim_text(exception), _claim_rows(p.args, ctx, exception)
+        text, rows = _claim_text(exception), _claim_rows(p.args, ctx, exception, org)
         if seen:
             rows.insert(
                 0, CardRow(label="영수증", value=f"{seen['receipt_date']} · {seen['merchant']}")
@@ -170,7 +170,7 @@ def pending_of(turn: TurnResult, ctx: CallContext) -> tuple[str, PendingOut | No
         word = DECIDE[p.tool]
         text = f"결정은 담당자가 직접 해요. 이 청구를 {word}할까요?"
         text = text.replace("요청할까요", "할까요") if p.tool == "ask_fix" else text
-        rows, labels = _decide_rows(p.args, turn), (word, "취소")
+        rows, labels = _decide_rows(p.args, turn, org), (word, "취소")
     elif p.tool == "answer_fix":
         text, labels = "보완 내용을 붙여 다시 올릴까요?", ("다시 제출", "취소")
         rows = [
@@ -194,7 +194,7 @@ def _claim_text(exception: bool) -> str:
     return "규정 안의 건이에요. 아래 내용으로 청구서를 제출할까요?"
 
 
-def _claim_rows(args: dict[str, Any], ctx: CallContext, exception: bool) -> list[CardRow]:
+def _claim_rows(args: dict[str, Any], ctx: CallContext, exception: bool, org: Org) -> list[CardRow]:
     kind = CATEGORIES[args["category"]]
     limit = check_limit(**{k: args[k] for k in LIMIT_KEYS if k in args})
     rows = [
@@ -210,14 +210,15 @@ def _claim_rows(args: dict[str, Any], ctx: CallContext, exception: bool) -> list
     rows.append(CardRow(label="한도", value=f"{won(limit.limit)}{over} ({limit.cite})"))
     if exception:
         rows.append(CardRow(label="사유", value=args["reason"], badge="확인 필요", tone="warn"))
-    rows.append(CardRow(label="결재", value=" → ".join(route(ctx.user_id, ctx.dept, exception))))
+    steps = org.approvers(ctx.user_id, ctx.dept, exception)
+    rows.append(CardRow(label="결재", value=" → ".join(" ".join(step) for step in steps)))
     return rows
 
 
-def _decide_rows(args: dict[str, Any], turn: TurnResult) -> list[CardRow]:
+def _decide_rows(args: dict[str, Any], turn: TurnResult, org: Org) -> list[CardRow]:
     rows = [CardRow(label="청구 번호", value=args["claim_no"])]
     seen = [c for u in turn.uses for c in u.result.output.get("claims", [])]
-    if claim := next((claim_out(c) for c in seen if c["claim_no"] == args["claim_no"]), None):
+    if claim := next((claim_out(c, org) for c in seen if c["claim_no"] == args["claim_no"]), None):
         rows += [
             CardRow(label="신청자", value=claim.user_name),
             CardRow(label="내용", value=f"{claim.title} · {won(claim.amount)}"),

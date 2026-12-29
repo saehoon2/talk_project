@@ -9,6 +9,7 @@ from agent_server.core.audit import MemoryAuditLog
 from agent_server.core.harness.registry import ToolRegistry
 from agent_server.core.harness.runner import Harness
 from agent_server.core.notify import MemoryNotifier
+from agent_server.slices.approval.org import SAMPLE_ORG
 from agent_server.slices.demo import tools as demo
 from agent_server.slices.demo.brain import RuleLLM
 from auth_service.demo_users import DEMO_PASSWORD
@@ -27,7 +28,7 @@ def agent_http(public_key: bytes) -> TestClient:
     agent = Agent(
         RuleLLM(), Harness(registry, MemoryAuditLog()), describe(registry), MemoryPendingStore()
     )
-    return TestClient(create_app(public_key, agent))
+    return TestClient(create_app(public_key, agent, SAMPLE_ORG))
 
 
 @pytest.fixture

@@ -11,6 +11,7 @@ from agent_server.core.guard import BudgetLLM, MemoryCounter, RateLimiter, Redis
 from agent_server.core.harness.registry import ToolRegistry
 from agent_server.core.harness.runner import Harness
 from agent_server.core.notify import MemoryNotifier
+from agent_server.slices.approval.org import SAMPLE_ORG
 from agent_server.slices.demo import tools as demo
 from agent_server.slices.demo.brain import RuleLLM
 from fastapi.testclient import TestClient
@@ -53,7 +54,7 @@ def build(limiter: RateLimiter | None, daily_calls: int, public_key: bytes) -> T
     agent = Agent(
         llm, Harness(registry, MemoryAuditLog()), describe(registry), MemoryPendingStore()
     )
-    return TestClient(create_app(public_key, agent, limiter))
+    return TestClient(create_app(public_key, agent, SAMPLE_ORG, limiter))
 
 
 def test_너무_잦으면_429(public_key: bytes, token_for: Callable[[str], str]) -> None:

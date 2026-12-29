@@ -9,6 +9,7 @@ from agent_server.core.harness.context import CallContext
 from agent_server.core.harness.runner import Decision, Harness
 from agent_server.core.notify import MemoryNotifier
 from agent_server.main import build_registry
+from agent_server.slices.approval.org import SAMPLE_ORG
 from agent_server.slices.approval.store import MemoryClaimStore
 from agent_server.slices.expense.receipt import SampleReceiptReader
 from agent_server.slices.policy_qa.clauses import CLAUSES
@@ -28,7 +29,9 @@ def notifier() -> MemoryNotifier:
 @pytest.fixture
 def agent(notifier: MemoryNotifier) -> Agent:
     index = MemoryPolicyIndex(CLAUSES, HashEmbedder())
-    registry = build_registry(notifier, MemoryClaimStore(), index, SampleReceiptReader())
+    registry = build_registry(
+        notifier, MemoryClaimStore(), index, SampleReceiptReader(), SAMPLE_ORG
+    )
     harness = Harness(registry, MemoryAuditLog())
     tools, pending = describe(registry), MemoryPendingStore()
     # 실제 서버(main.py)처럼 근거 검사까지 켠다

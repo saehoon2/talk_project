@@ -31,9 +31,10 @@ from agent_server.core.tracing import LangfuseTracer
 from agent_server.notifier_http import HttpNotifier
 from agent_server.pg_store import PostgresAuditLog, PostgresPendingStore
 from agent_server.slices.approval import tools as approval
+from agent_server.slices.approval.org import SAMPLE_ORG, Org
 from agent_server.slices.approval.pg_store import PostgresClaimStore
 from agent_server.slices.approval.store import Claim, ClaimStore, HistoryEntry, MemoryClaimStore
-from agent_server.slices.approval.workflow import FINAL, ApprovalService, OnFinal, name
+from agent_server.slices.approval.workflow import FINAL, ApprovalService, OnFinal
 from agent_server.slices.demo import tools as demo
 from agent_server.slices.documents.pg_store import PostgresDocumentStore
 from agent_server.slices.documents.service import DocumentService
@@ -93,6 +94,7 @@ def build_app() -> FastAPI:
         httpx.Client(base_url=message_url, timeout=httpx.Timeout(5.0, connect=3.0)), notify_key
     )
 
+    org = SAMPLE_ORG
     receipts = build_receipts()
 
     def find_scan(claim: DecidedClaim) -> Scan | None:
@@ -100,9 +102,9 @@ def build_app() -> FastAPI:
         return Scan(*found) if found else None
 
     documents = DocumentService(documents_store, audit, ThreadJobQueue(), find_scan)
-    on_final = document_hook(documents)
+    on_final = document_hook(documents, org)
     recover_documents(claims, documents, on_final)
-    registry = build_registry(notifier, claims, index, receipts, on_final)
+    registry = build_registry(notifier, claims, index, receipts, org, on_final)
     harness = Harness(registry, audit)
     counter = build_counter()
     llm = build_llm()
@@ -113,9 +115,9 @@ def build_app() -> FastAPI:
     agent = Agent(llm, harness, describe(registry), pending, memory=memory, check=PolicyGrounding())
     limit = int(os.environ.get("HTK_RATE_LIMIT", "20"))  # 한 사람이 1분에 보낼 수 있는 말 수
     limiter = RateLimiter(counter, limit, 60)
-    app = create_app(public_key, agent, limiter)
+    app = create_app(public_key, agent, org, limiter)
     app.include_router(create_admin_router(public_key, audit, documents))
-    app.include_router(create_work_router(public_key, harness, receipts, limiter))
+    app.include_router(create_work_router(public_key, harness, receipts, org, limiter))
     return app
 
 
@@ -124,11 +126,12 @@ def build_registry(
     claims: ClaimStore,
     index: PolicyIndex,
     reader: ReceiptReader,
+    org: Org,
     on_final: OnFinal | None = None,
 ) -> ToolRegistry:
     """슬라이스를 꽂는 곳. 경비 슬라이스의 제출 창구로 결재 슬라이스의 서비스를 넘겨 둘을 잇는다."""
     registry = ToolRegistry()
-    desk = ApprovalService(claims, notifier, on_final)
+    desk = ApprovalService(claims, notifier, org, on_final)
     demo.register(registry, notifier)
     policy_qa.register(registry, index)
     expense.register(registry, reader, desk)
@@ -136,7 +139,7 @@ def build_registry(
     return registry
 
 
-def document_hook(documents: DocumentService) -> OnFinal:
+def document_hook(documents: DocumentService, org: Org) -> OnFinal:
     """결재 슬라이스의 청구·이력을 문서 슬라이스의 형식으로 바꿔 넘긴다 (두 슬라이스를 잇는 곳)."""
 
     def on_final(claim: Claim, history: list[HistoryEntry]) -> None:
@@ -157,7 +160,7 @@ def document_hook(documents: DocumentService) -> OnFinal:
             lines,
             claim.receipt_id,
             claim.details,
-            {u: name(u) for u in (claim.user_id, *(h.actor for h in lines))},
+            {u: org.name(u) for u in (claim.user_id, *(h.actor for h in lines))},
         )
         documents.claim_decided(decided)
 

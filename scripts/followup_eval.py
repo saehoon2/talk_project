@@ -20,6 +20,7 @@ from agent_server.core.harness.runner import Harness
 from agent_server.core.llm.openai_llm import OpenAILLM
 from agent_server.core.notify import MemoryNotifier
 from agent_server.main import build_registry
+from agent_server.slices.approval.org import SAMPLE_ORG
 from agent_server.slices.approval.store import MemoryClaimStore
 from agent_server.slices.expense.receipt import SampleReceiptReader
 from agent_server.slices.policy_qa.clauses import CLAUSES
@@ -38,7 +39,9 @@ def main() -> None:
     key, model = os.environ["OPENAI_API_KEY"], os.environ.get("HTK_OPENAI_MODEL", "gpt-5.4-mini")
     index = MemoryPolicyIndex(CLAUSES, OpenAIEmbedder(httpx.Client(timeout=30.0), key))
     # 실제 서버와 같은 도구를 모두 넣는다. 도구가 하나뿐이면 문제가 쉬워진다
-    registry = build_registry(MemoryNotifier(), MemoryClaimStore(), index, SampleReceiptReader())
+    registry = build_registry(
+        MemoryNotifier(), MemoryClaimStore(), index, SampleReceiptReader(), SAMPLE_ORG
+    )
 
     def play(n: int) -> list[tuple[str, bool, str]]:
         with httpx.Client(timeout=60.0) as http:

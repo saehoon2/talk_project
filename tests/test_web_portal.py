@@ -16,6 +16,7 @@ from agent_server.core.harness.runner import Harness
 from agent_server.core.jobs import InlineJobQueue
 from agent_server.core.notify import MemoryNotifier
 from agent_server.main import build_registry, document_hook
+from agent_server.slices.approval.org import SAMPLE_ORG
 from agent_server.slices.approval.store import MemoryClaimStore
 from agent_server.slices.documents.service import DocumentService
 from agent_server.slices.documents.store import MemoryDocumentStore
@@ -55,13 +56,18 @@ def portal(auth_http: TestClient, public_key: bytes, tmp_path: Path) -> TestClie
     index = MemoryPolicyIndex(CLAUSES, HashEmbedder())
     box = ReceiptBox(tmp_path, SampleReceiptReader(), FakeFiles())
     registry = build_registry(
-        MemoryNotifier(), MemoryClaimStore(), index, box, document_hook(documents)
+        MemoryNotifier(),
+        MemoryClaimStore(),
+        index,
+        box,
+        SAMPLE_ORG,
+        document_hook(documents, SAMPLE_ORG),
     )
     harness = Harness(registry, audit)
     agent = Agent(WorkRuleLLM(), harness, describe(registry), MemoryPendingStore())
-    agent_app = create_agent_app(public_key, agent)
+    agent_app = create_agent_app(public_key, agent, SAMPLE_ORG)
     agent_app.include_router(create_admin_router(public_key, audit, documents))
-    agent_app.include_router(create_work_router(public_key, harness, box))
+    agent_app.include_router(create_work_router(public_key, harness, box, SAMPLE_ORG))
     backend = Backend(auth_http, TestClient(agent_app))
     return TestClient(create_app(backend, public_key))
 

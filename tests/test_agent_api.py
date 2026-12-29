@@ -10,6 +10,7 @@ from agent_server.core.audit import MemoryAuditLog
 from agent_server.core.harness.registry import ToolRegistry
 from agent_server.core.harness.runner import Harness
 from agent_server.core.notify import MemoryNotifier
+from agent_server.slices.approval.org import SAMPLE_ORG
 from agent_server.slices.demo import tools as demo
 from agent_server.slices.demo.brain import RuleLLM
 from fastapi.testclient import TestClient
@@ -25,7 +26,7 @@ def agent_http(public_key: bytes, audit: MemoryAuditLog) -> TestClient:
     registry = ToolRegistry()
     demo.register(registry, MemoryNotifier())
     agent = Agent(RuleLLM(), Harness(registry, audit), describe(registry), MemoryPendingStore())
-    return TestClient(create_app(public_key, agent))
+    return TestClient(create_app(public_key, agent, SAMPLE_ORG))
 
 
 def bearer(token: str) -> dict[str, str]:

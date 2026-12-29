@@ -27,6 +27,7 @@ from agent_server.policies.loader import policies
 from agent_server.policies.pdf import render_policy
 from agent_server.present import action_result, claim_out
 from agent_server.security import claims_dependency
+from agent_server.slices.approval.org import Org
 from agent_server.slices.expense.receipt import ReceiptError
 from agent_server.slices.expense.uploads import MAX_BYTES, ReceiptBox
 
@@ -37,6 +38,7 @@ def create_work_router(
     public_key_pem: bytes,
     harness: Harness,
     receipts: ReceiptBox,
+    org: Org,
     limiter: RateLimiter | None = None,
 ) -> APIRouter:
     router = APIRouter(prefix="/agent")
@@ -85,11 +87,13 @@ def create_work_router(
     def claim_list(box: Literal["mine", "inbox"], claims: Claims) -> list[ClaimOut]:
         tool = "get_my_claims" if box == "mine" else "get_team_claims"
         result = harness.call(by_human(claims), tool, {})
-        if result.decision is not Decision.EXECUTED:
+        if result.decision is Decision.DENIED:
             raise HTTPException(status.HTTP_403_FORBIDDEN, "결재함은 결재자만 볼 수 있어요")
+        if result.decision is not Decision.EXECUTED:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, result.reason)
         rows = result.output["claims"]
         return [
-            claim_out(c).model_copy(
+            claim_out(c, org).model_copy(
                 update={"has_receipt": receipts.has(c["receipt_id"], c["user_id"])}
             )
             for c in rows
