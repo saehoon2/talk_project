@@ -19,7 +19,7 @@ from pathlib import Path
 import httpx
 
 from agent_server.core.agent.loop import UNAVAILABLE
-from agent_server.core.llm.openai_llm import OpenAILLM
+from agent_server.core.llm.openai_llm import DEFAULT_MODEL, OpenAILLM
 from agent_server.evaluation import Case, Outcome, load, play
 from agent_server.slices.policy_qa.clauses import CLAUSES
 from agent_server.slices.policy_qa.embed_openai import OpenAIEmbedder
@@ -162,7 +162,7 @@ def main() -> None:
     parser.add_argument("--show", action="store_true", help="문항마다 부른 도구와 답을 보여 준다")
     parser.add_argument("--only", default="", help="이 글자가 든 조건만 (예: '켬 · OpenAI')")
     args = parser.parse_args()
-    key, model = os.environ["OPENAI_API_KEY"], os.environ.get("HTK_OPENAI_MODEL", "gpt-5-mini")
+    key, model = os.environ["OPENAI_API_KEY"], os.environ.get("HTK_OPENAI_MODEL", DEFAULT_MODEL)
     cases = [c for c in load(Path(args.golden)) for _ in range(args.repeat)]
     real = MemoryPolicyIndex(CLAUSES, OpenAIEmbedder(httpx.Client(timeout=30.0), key))
     conditions: list[tuple[str, bool, PolicyIndex | None]] = [

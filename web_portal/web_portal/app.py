@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Annotated, Literal
 from urllib.parse import quote, urlencode
 
-from fastapi import FastAPI, File, Form, Query, Request, Response, UploadFile
+from fastapi import FastAPI, File, Form, Query, Request, Response, UploadFile, status
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
@@ -93,6 +93,11 @@ def create_app(backend: Backend, public_key_pem: bytes, secure_cookie: bool = Fa
         if who is not None and not name.startswith("_"):  # 조각이 아닌 전체 화면에만 이름이 있다
             context["display_name"] = display_name(who)
         return TEMPLATES.TemplateResponse(request, name, context)
+
+    def forbidden(request: Request, who: Viewer) -> HTMLResponse:
+        blocked = page(request, "forbidden.html", who)
+        blocked.status_code = status.HTTP_403_FORBIDDEN
+        return blocked
 
     def display_name(who: Viewer) -> str:
         try:
@@ -209,7 +214,7 @@ def create_app(backend: Backend, public_key_pem: bytes, secure_cookie: bool = Fa
         if who is None:
             return to_login()
         if who.claims.role not in APPROVER_ROLES:
-            return page(request, "forbidden.html", who)
+            return forbidden(request, who)
         claims = backend.claims(who.token, "inbox")
         chosen = next((c for c in claims if c.claim_no == no), claims[0] if claims else None)
         return page(request, "inbox.html", who, claims=claims, chosen=chosen, message=message)
@@ -253,7 +258,7 @@ def create_app(backend: Backend, public_key_pem: bytes, secure_cookie: bool = Fa
         if who is None:
             return to_login()
         if who.claims.role not in ADMIN_ONLY:
-            return page(request, "forbidden.html", who)
+            return forbidden(request, who)
         rows = backend.audit(who.token, user_id, decision)
         return page(request, "audit.html", who, rows=rows, user_id=user_id, decision=decision)
 
@@ -263,7 +268,7 @@ def create_app(backend: Backend, public_key_pem: bytes, secure_cookie: bool = Fa
         if who is None:
             return to_login()
         if who.claims.role not in DOCUMENT_ROLES:
-            return page(request, "forbidden.html", who)
+            return forbidden(request, who)
         rows = backend.documents(who.token, query)
         params = request.url.query  # 같은 검색 조건으로 내려받기 링크를 만든다
         kinds = backend.categories(who.token)

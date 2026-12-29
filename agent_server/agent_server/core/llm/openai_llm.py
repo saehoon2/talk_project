@@ -8,6 +8,7 @@ import httpx
 from agent_server.core.llm.base import LLMError, LLMReply, Message, ToolCall, ToolInfo
 
 API_URL = "https://api.openai.com/v1/responses"
+DEFAULT_MODEL = "gpt-5.4-mini"  # 평가(docs/evaluation-llm.md)에 쓴 모델
 INSTRUCTIONS = (
     "당신은 우리회사 사내 메신저의 업무도우미입니다. 사실과 숫자는 도구 결과에서만 가져오고, "
     "도구 결과에 없는 내용은 모른다고 답합니다. 실행 여부는 시스템이 판단합니다.\n"

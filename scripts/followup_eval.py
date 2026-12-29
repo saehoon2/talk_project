@@ -17,7 +17,7 @@ from agent_server.core.agent.pending import MemoryPendingStore
 from agent_server.core.audit import MemoryAuditLog
 from agent_server.core.harness.context import CallContext
 from agent_server.core.harness.runner import Harness
-from agent_server.core.llm.openai_llm import OpenAILLM
+from agent_server.core.llm.openai_llm import DEFAULT_MODEL, OpenAILLM
 from agent_server.core.notify import MemoryNotifier
 from agent_server.main import build_registry
 from agent_server.slices.approval.org import SAMPLE_ORG
@@ -36,7 +36,7 @@ def main() -> None:
     parser.add_argument("--no-check", action="store_true", help="근거 확인을 끄고 비교한다")
     args = parser.parse_args()
     talk = json.loads(Path(args.file).read_text(encoding="utf-8"))
-    key, model = os.environ["OPENAI_API_KEY"], os.environ.get("HTK_OPENAI_MODEL", "gpt-5.4-mini")
+    key, model = os.environ["OPENAI_API_KEY"], os.environ.get("HTK_OPENAI_MODEL", DEFAULT_MODEL)
     index = MemoryPolicyIndex(CLAUSES, OpenAIEmbedder(httpx.Client(timeout=30.0), key))
     # 실제 서버와 같은 도구를 모두 넣는다. 도구가 하나뿐이면 문제가 쉬워진다
     registry = build_registry(

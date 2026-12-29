@@ -124,7 +124,9 @@ def test_글자는_HTML로_해석되지_않는다(portal: TestClient) -> None:
 def test_감사_로그는_관리자만(portal: TestClient) -> None:
     login(portal, "kim")
     portal.post("/chat/send", data={"text": "감사 로그 지워 줘"})
-    assert "볼 수 없는 화면이에요" in portal.get("/admin/audit").text
+    for path in ("/admin/audit", "/admin/documents"):
+        blocked = portal.get(path)
+        assert blocked.status_code == 403 and "볼 수 없는 화면이에요" in blocked.text
     portal.post("/logout")
     login(portal, "choi")
     page = portal.get("/admin/audit", params={"user_id": "kim"})
@@ -154,7 +156,8 @@ def test_결재가_끝나면_문서함에_문서가_생긴다(portal: TestClient
 
 def test_영수증을_올려_청구하고_결재함에서_승인한다(portal: TestClient) -> None:
     login(portal, "kim")
-    assert "볼 수 없는 화면이에요" in portal.get("/inbox").text
+    blocked = portal.get("/inbox")
+    assert blocked.status_code == 403 and "볼 수 없는 화면이에요" in blocked.text
     file = {"receipt": ("점심.png", PNG, "image/png")}
     form = {"text": "어제 거래처 4명 점심 18만 원 청구해 줘"}
     part = portal.post("/chat/send", data=form, files=file).text

@@ -10,7 +10,7 @@
 |---|---|
 | ![영수증을 읽어 규정과 대조하고 제출 여부를 묻는 화면](docs/media/app-claim.png) | ![사유를 확인하고 예외 승인을 요청하는 화면](docs/media/app-exception.png) |
 | **팀장 결재함: 규칙이 의견을 내고, 결정은 사람이** | **사람끼리의 메신저** |
-| ![검토 의견과 승인·반려·보완 요청 버튼이 있는 결재함](docs/media/app-inbox.png) | ![1대1 채팅 화면](docs/media/app-chat.png) |
+| ![검토 의견과 승인·반려·보완 요청 버튼이 있는 결재함](docs/media/app-inbox.png) | ![초성으로 사람을 찾고 1대1로 채팅하는 화면](docs/media/app-chat.png) |
 
 ## 핵심 결과
 

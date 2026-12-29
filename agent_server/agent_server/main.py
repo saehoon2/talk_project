@@ -26,7 +26,7 @@ from agent_server.core.harness.registry import ToolRegistry
 from agent_server.core.harness.runner import Harness
 from agent_server.core.jobs import ThreadJobQueue
 from agent_server.core.llm.base import LLM
-from agent_server.core.llm.openai_llm import OpenAILLM
+from agent_server.core.llm.openai_llm import DEFAULT_MODEL, OpenAILLM
 from agent_server.core.llm.traced import TracedLLM
 from agent_server.core.notify import Notifier
 from agent_server.core.tracing import LangfuseTracer
@@ -239,7 +239,7 @@ def build_receipts() -> ReceiptBox:
 
 def build_reader() -> ReceiptReader:
     if os.environ.get("HTK_RECEIPT_READER", "sample") == "openai":
-        model = os.environ.get("HTK_OPENAI_MODEL", "gpt-5-mini")
+        model = os.environ.get("HTK_OPENAI_MODEL", DEFAULT_MODEL)
         images = Path(os.environ.get("HTK_RECEIPT_DIR", "receipts"))
         return OpenAIReceiptReader(
             httpx.Client(timeout=60.0), os.environ["OPENAI_API_KEY"], model, images
@@ -251,7 +251,7 @@ def build_llm() -> LLM:
     """HTK_LLM=rules(기본, 업무 규칙 두뇌) 또는 openai. LANGFUSE_HOST가 있으면 추적을 켠다."""
     llm: LLM
     if os.environ.get("HTK_LLM", "rules") == "openai":
-        model = os.environ.get("HTK_OPENAI_MODEL", "gpt-5-mini")
+        model = os.environ.get("HTK_OPENAI_MODEL", DEFAULT_MODEL)
         llm = OpenAILLM(httpx.Client(timeout=60.0), os.environ["OPENAI_API_KEY"], model)
     else:
         model = "rules"
