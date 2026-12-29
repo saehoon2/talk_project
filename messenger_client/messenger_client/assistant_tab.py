@@ -47,7 +47,7 @@ from messenger_client.widgets import (
 MAX_BYTES = 5 * 1024 * 1024
 KEY = Qt.ItemDataRole.UserRole
 PAGES = {  # 열쇠: (아이콘, 제목, 목록 설명, 머리말 설명)
-    "inbox": ("check", "결재함", "결재할 청구 보기", "AI 권고와 근거를 보고 결재하세요"),
+    "inbox": ("check", "결재함", "결재할 청구 보기", "검토 의견과 근거를 보고 결재하세요"),
     "expense": ("receipt", "경비 청구", "영수증 올리고 청구하기", "사내 규정 기반 AI"),
     "policy": ("book", "규정 질문", "경비·출장 규정 찾기", "규정 문서에서 근거를 찾아 답해요"),
     "mine": ("list", "내 청구 현황", "진행 상태 보기", "올린 청구의 결재 상태"),

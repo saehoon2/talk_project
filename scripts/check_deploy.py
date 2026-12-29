@@ -12,6 +12,7 @@ import yaml
 
 DEPLOY = Path("deploy")
 APPS = ("auth", "message", "agent", "web")
+RECEIPTS = "/app/receipts"
 
 
 def check_compose(text: str) -> list[str]:
@@ -30,6 +31,9 @@ def check_compose(text: str) -> list[str]:
             problems.append(f"{name}: 개인키가 든 keys 폴더 전체를 받으면 안 됩니다 (공개키만)")
     if services["web"].get("environment", {}).get("HTK_SECURE_COOKIE") != "1":
         problems.append("web: HTK_SECURE_COOKIE가 1이 아닙니다 (HTTPS 쿠키)")
+    agent_mounts = [str(m).split(":") for m in services["agent"].get("volumes", [])]
+    if RECEIPTS not in [m[1] for m in agent_mounts]:
+        problems.append(f"agent: 영수증 폴더({RECEIPTS})가 없습니다 (새로 만들면 영수증이 사라짐)")
     if "healthcheck" not in services["db"]:
         problems.append("db: healthcheck가 없습니다 (DB가 준비되기 전에 서버가 켜짐)")
     return problems
@@ -53,6 +57,8 @@ def check_dockerfile(text: str) -> list[str]:
         problems.append("Dockerfile: 첫 명령이 FROM python:3.14…가 아닙니다")
     if not any(ln.startswith("USER ") and ln != "USER root" for ln in lines):
         problems.append("Dockerfile: USER가 없습니다 (관리자 계정으로 실행됨)")
+    if not any("install -d -o app" in ln and RECEIPTS in ln for ln in lines):
+        problems.append(f"Dockerfile: app 계정이 쓸 수 있는 {RECEIPTS}가 없습니다")
     if not any("uv sync --frozen --no-dev" in ln for ln in lines):
         problems.append("Dockerfile: uv sync --frozen --no-dev가 없습니다 (잠금 파일대로 설치)")
     return problems

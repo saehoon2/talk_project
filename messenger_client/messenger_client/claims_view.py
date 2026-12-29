@@ -72,7 +72,7 @@ class ClaimCard(QFrame):
         top.addWidget(label(f"· {claim.amount:,}원 · {claim.title}"))
         top.addStretch()
         if inbox and claim.advice:
-            top.addWidget(badge(f"AI 권고: {claim.advice}", ADVICE_TONES[claim.advice]))
+            top.addWidget(badge(f"검토 의견: {claim.advice}", ADVICE_TONES[claim.advice]))
         elif not inbox:
             top.addWidget(badge(claim.status_name, STATUS_TONES.get(claim.status, "")))
         self._box.addLayout(top)
@@ -84,7 +84,7 @@ class ClaimCard(QFrame):
         if claim.reason:
             rows.append(CardRow(label="신청 사유", value=claim.reason))
         if inbox:
-            rows.append(CardRow(label="AI 검토", value="\n".join(claim.advice_reasons)))
+            rows.append(CardRow(label="검토", value="\n".join(claim.advice_reasons)))
         if claim.fix_request:
             rows.append(CardRow(label="보완 요청", value=claim.fix_request))
         self._box.addWidget(rows_view(rows))
@@ -181,7 +181,10 @@ class ClaimsView(QWidget):
             empty = "결재를 기다리는 청구가 없어요." if inbox else "아직 올린 청구가 없어요."
             self.list.add(label(empty, "sub"), keep=False)
         elif inbox:
-            note = "AI는 권고만 합니다 · 결재 기록과 판단 근거는 감사 로그에 남습니다"
+            note = (
+                "검토 의견은 규정과 맞춰 본 결과이고 결정은 결재자가 합니다 · "
+                "결재 기록과 판단 근거는 감사 로그에 남습니다"
+            )
             self.list.add(label(note, "faint"), keep=False)
         self.loaded.emit(len(claims))
 

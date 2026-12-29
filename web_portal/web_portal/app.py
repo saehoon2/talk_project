@@ -14,6 +14,7 @@ from urllib.parse import quote, urlencode
 from fastapi import FastAPI, File, Form, Query, Request, Response, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from shared.admin_api import DocumentQuery
 from shared.auth_api import TokenResponse
@@ -24,6 +25,7 @@ from web_portal.renewal import Renewer
 from web_portal.security import InvalidTokenError, verify_access_token
 
 TEMPLATES = Jinja2Templates(directory=Path(__file__).parent / "templates")
+STATIC = Path(__file__).parent / "static"  # HTMX를 함께 둔다: 인터넷이 막힌 사내망에서도 켜진다
 COOKIE = "htk_token"
 REFRESH_COOKIE = "htk_refresh"
 NO_RENEWAL = {"/health", "/login", "/logout"}  # 로그인이 필요 없는 주소
@@ -43,6 +45,7 @@ class Viewer:
 
 def create_app(backend: Backend, public_key_pem: bytes, secure_cookie: bool = False) -> FastAPI:
     app = FastAPI(title="하네스톡 웹")
+    app.mount("/static", StaticFiles(directory=STATIC), name="static")
     renewer = Renewer(backend.refresh)
 
     def viewer(request: Request) -> Viewer | None:

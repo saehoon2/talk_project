@@ -44,8 +44,10 @@ services:
     command: ["uvicorn", "--factory", "agent_server.main:build_app", "--host", "0.0.0.0", "--port", "8003", "--proxy-headers", "--forwarded-allow-ips", "*"]
     environment:
       HTK_MESSAGE_URL: http://message:8002
+      HTK_RECEIPT_DIR: /app/receipts
     volumes:
       - ./keys/public.pem:/app/.keys/public.pem:ro
+      - receipts:/app/receipts  # 올린 영수증. 없으면 컨테이너를 새로 만들 때 사라진다
 
   web:
     <<: *app
@@ -75,4 +77,5 @@ services:
 
 volumes:
   pgdata:
+  receipts:
   caddy_data:

@@ -41,3 +41,15 @@ def test_notify를_밖에_열거나_USER가_없으면_잡는다() -> None:
     assert check_dockerfile(DOCKER.replace("USER app\n", "")) == [
         "Dockerfile: USER가 없습니다 (관리자 계정으로 실행됨)"
     ]
+
+
+def test_영수증_폴더가_없거나_쓸_수_없으면_잡는다() -> None:
+    broken = COMPOSE.replace(
+        "      - receipts:/app/receipts", "      # - receipts:/app/receipts", 1
+    )
+    assert check_compose(broken) == [
+        "agent: 영수증 폴더(/app/receipts)가 없습니다 (새로 만들면 영수증이 사라짐)"
+    ]
+    assert check_dockerfile(DOCKER.replace("install -d -o app", "install -d")) == [
+        "Dockerfile: app 계정이 쓸 수 있는 /app/receipts가 없습니다"
+    ]

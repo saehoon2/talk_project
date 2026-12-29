@@ -30,7 +30,7 @@ RUN uv sync --frozen --no-dev \
 ENV PATH="/app/.venv/bin:$PATH" \
     HTK_PDF_FONT=/usr/share/fonts/truetype/nanum/NanumGothic.ttf
 
-# 관리자(root)가 아닌 계정으로 실행한다
-RUN useradd --create-home app
+# 관리자(root)가 아닌 계정으로 실행한다. 영수증 폴더는 그 계정이 쓸 수 있어야 한다
+RUN useradd --create-home app && install -d -o app -g app /app/receipts
 USER app
 EXPOSE 8001 8002 8003 8004

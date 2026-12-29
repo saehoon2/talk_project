@@ -158,7 +158,7 @@ def test_영수증을_올려_청구하고_결재함에서_승인한다(portal: T
     portal.post("/logout")
     login(portal, "lee")
     page = portal.get("/inbox").text
-    assert "AI 권고: 승인" in page and "한식당 가온" in page
+    assert "검토 의견: 승인" in page and "한식당 가온" in page
     assert "/claims/EX-0001/receipt" in page
     assert portal.get("/claims/EX-0001/receipt").content == PNG
     empty = portal.post("/claims/EX-0001/reject", data={"version": "1"})
@@ -231,3 +231,10 @@ def test_관리자도_결재함을_본다(portal: TestClient) -> None:
     assert page.status_code == 200 and "결재함" in page.text
     login(portal, "kim")
     assert "결재함</a>" not in portal.get("/chat").text
+
+
+def test_화면에_필요한_파일을_밖에서_받지_않는다(portal: TestClient) -> None:
+    page = portal.get("/login").text
+    assert 'src="/static/htmx-2.0.4.min.js"' in page
+    assert "https://" not in page  # 인터넷이 막힌 사내망에서도 화면이 동작해야 한다
+    assert "htmx" in portal.get("/static/htmx-2.0.4.min.js").text
