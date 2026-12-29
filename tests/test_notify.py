@@ -1,6 +1,6 @@
 """/notify 시험: 업무도우미 서버가 메시지 서버를 통해 사람에게 알림을 전한다."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 
 import pytest
 from agent_server.core.notify import NotifyError
@@ -13,8 +13,9 @@ KEY = "test-service-key"
 
 
 @pytest.fixture
-def message_http(public_key: bytes) -> TestClient:
-    return TestClient(create_app(public_key, MemoryChatStore(), notify_key=KEY))
+def message_http(public_key: bytes) -> Iterator[TestClient]:
+    with TestClient(create_app(public_key, MemoryChatStore(), notify_key=KEY)) as http:
+        yield http
 
 
 def test_알림은_받는_사람에게_실시간으로_간다(

@@ -1,7 +1,7 @@
 """여러 테스트가 함께 쓰는 준비물(fixture)."""
 
 import os
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 
 import pytest
 from auth_service.api import create_app
@@ -59,6 +59,8 @@ def token_for(private_key: bytes) -> Callable[[str], str]:
 
 
 @pytest.fixture
-def message_http(public_key: bytes) -> TestClient:
+def message_http(public_key: bytes) -> Iterator[TestClient]:
     """메모리 저장소를 쓰는 메시지 서버. 테스트마다 빈 대화에서 시작한다."""
-    return TestClient(create_message_app(public_key, MemoryChatStore()))
+    # with로 열어야 실제 서버처럼 모든 연결이 이벤트 루프 하나를 함께 쓴다
+    with TestClient(create_message_app(public_key, MemoryChatStore())) as http:
+        yield http

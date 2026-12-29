@@ -1,6 +1,7 @@
 """실제 PostgreSQL이 있을 때만 실행한다: HTK_TEST_MESSAGING_DSN이 없으면 건너뛴다."""
 
 import os
+from collections.abc import Iterator
 
 import psycopg
 import pytest
@@ -11,11 +12,13 @@ pytestmark = pytest.mark.skipif(not DSN, reason="HTK_TEST_MESSAGING_DSN이 없�
 
 
 @pytest.fixture
-def store() -> PostgresChatStore:
+def store() -> Iterator[PostgresChatStore]:
     assert DSN is not None
     with psycopg.connect(DSN) as conn:  # 테스트마다 빈 표에서 시작 (지우는 순서: 참조하는 표부터)
         conn.execute("TRUNCATE read_marks, messages, conversations RESTART IDENTITY")
-    return PostgresChatStore(DSN)
+    store = PostgresChatStore(DSN)
+    yield store
+    store.close()
 
 
 def test_DB도_두_사람의_대화는_하나(store: PostgresChatStore) -> None:
@@ -55,3 +58,14 @@ def test_메시지가_없는_대화도_목록에_나온다(store: PostgresChatSt
     [summary] = store.conversations("park")
     assert summary.last_message is None
     assert summary.unread == 0
+
+
+def test_끊긴_연결은_버리고_다시_붙는다(store: PostgresChatStore) -> None:
+    store.direct_conversation("kim", "lee")
+    assert DSN is not None
+    with psycopg.connect(DSN) as conn:  # DB가 다시 켜진 상황: 풀에 있던 연결을 모두 끊는다
+        conn.execute(
+            "SELECT pg_terminate_backend(pid) FROM pg_stat_activity"
+            " WHERE usename = current_user AND pid <> pg_backend_pid()"
+        )
+    assert store.members(1) == ("kim", "lee")

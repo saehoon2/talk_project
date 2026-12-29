@@ -1,18 +1,34 @@
 """PostgreSQL에 대화를 저장하는 저장소. MemoryChatStore와 같은 약속(ChatStore)을 지킨다."""
 
+from contextlib import AbstractContextManager
 from typing import Any
 
 import psycopg
 from psycopg.rows import dict_row
+from psycopg_pool import ConnectionPool
 from shared.chat import ConversationOut, MessageOut
+
+WAIT_SECONDS = 5.0  # DB가 꺼졌을 때 이만큼만 기다린다
 
 
 class PostgresChatStore:
     def __init__(self, dsn: str) -> None:
-        self._dsn = dsn  # 접속 정보: messaging_user 계정으로 접속한다
+        # 연결을 미리 만들어 두고 돌려 쓴다. 메시지마다 새로 접속하면 그만큼 늦어진다
+        self._pool: ConnectionPool[psycopg.Connection[dict[str, Any]]] = ConnectionPool(
+            dsn,  # messaging_user 계정으로 접속한다
+            kwargs={"row_factory": dict_row},
+            min_size=1,
+            max_size=10,
+            timeout=WAIT_SECONDS,
+            check=ConnectionPool.check_connection,  # DB가 다시 켜져 끊긴 연결은 버리고 새로 만든다
+            open=True,
+        )
 
-    def _connect(self) -> psycopg.Connection[dict[str, Any]]:
-        return psycopg.connect(self._dsn, row_factory=dict_row)
+    def close(self) -> None:
+        self._pool.close()
+
+    def _connect(self) -> AbstractContextManager[psycopg.Connection[dict[str, Any]]]:
+        return self._pool.connection()
 
     def direct_conversation(self, a: str, b: str) -> int:
         low, high = sorted((a, b))

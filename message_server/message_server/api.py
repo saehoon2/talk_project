@@ -1,6 +1,8 @@
 """메시지 서버의 창구. HTTP(대화 목록·이전 대화·알림)와 WebSocket(실시간 메시지)."""
 
 import hmac
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, WebSocket, status
@@ -19,7 +21,12 @@ bearer = HTTPBearer(auto_error=False)
 
 
 def create_app(public_key_pem: bytes, store: ChatStore, notify_key: str = "") -> FastAPI:
-    app = FastAPI(title="하네스톡 메시지 서버")
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        yield
+        store.close()
+
+    app = FastAPI(title="하네스톡 메시지 서버", lifespan=lifespan)
     hub = ConnectionHub()
     chat = ChatService(store, hub)
 
