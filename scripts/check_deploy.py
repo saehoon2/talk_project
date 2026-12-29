@@ -34,6 +34,8 @@ def check_compose(text: str) -> list[str]:
     agent_mounts = [str(m).split(":") for m in services["agent"].get("volumes", [])]
     if RECEIPTS not in [m[1] for m in agent_mounts]:
         problems.append(f"agent: 영수증 폴더({RECEIPTS})가 없습니다 (새로 만들면 영수증이 사라짐)")
+    if "HTK_AUTH_URL" not in services["agent"].get("environment", {}):
+        problems.append("agent: HTK_AUTH_URL이 없습니다 (직원 정보를 못 가져와 결재가 안 됨)")
     if "healthcheck" not in services["db"]:
         problems.append("db: healthcheck가 없습니다 (DB가 준비되기 전에 서버가 켜짐)")
     return problems
@@ -41,7 +43,7 @@ def check_compose(text: str) -> list[str]:
 
 def check_caddy(text: str) -> list[str]:
     problems = []
-    for path in ("/notify", "/admin", "/documents"):
+    for path in ("/notify", "/staff", "/admin", "/documents"):
         if f"handle {path}" in text:
             problems.append(f"Caddyfile: {path}는 밖에 열면 안 됩니다 (서버끼리·웹 포털만 씀)")
     for path in ("/auth/*", "/ws", "/agent/*"):

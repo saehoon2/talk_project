@@ -4,11 +4,12 @@ import io
 from dataclasses import replace
 from datetime import UTC, datetime
 
+import pytest
 from agent_server.core.audit import MemoryAuditLog
 from agent_server.core.jobs import InlineJobQueue, ThreadJobQueue
 from agent_server.core.notify import MemoryNotifier
-from agent_server.main import document_hook, recover_documents
-from agent_server.slices.approval.org import SAMPLE_ORG
+from agent_server.main import document_hook, recover_documents, recover_when_ready
+from agent_server.slices.approval.org import SAMPLE_ORG, FixedPeople, Org, PeopleError
 from agent_server.slices.approval.store import Claim, MemoryClaimStore
 from agent_server.slices.approval.workflow import ApprovalService
 from agent_server.slices.documents.bundle import _draw, bundle_pdf, to_csv
@@ -23,6 +24,7 @@ from agent_server.slices.documents.store import (
     Scan,
 )
 from PIL import Image
+from shared.auth_api import UserSummary
 
 AT = datetime(2026, 12, 7, 5, 30, tzinfo=UTC)
 CLAIM = DecidedClaim(
@@ -164,3 +166,27 @@ def test_결재_직후_꺼져_빠진_문서는_다시_켤_때_만든다() -> Non
     recover_documents(claims, documents, document_hook(documents, SAMPLE_ORG))  # 또 켜도 하나뿐이다
     assert store.doc_nos() == {"DOC-0001"}
     assert [r.tool for r in audit.records] == ["make_document"]
+
+
+def test_빠진_문서는_직원_이름을_알_수_있을_때까지_기다렸다_만든다(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class LatePeople(FixedPeople):
+        asked = 0
+
+        def all(self) -> list[UserSummary]:
+            self.asked += 1
+            if self.asked < 3:  # 인증 서버가 아직 켜지는 중
+                raise PeopleError("아직")
+            return super().all()
+
+    monkeypatch.setattr("agent_server.main.RECOVERY_WAIT", 0.0)
+    claims, store = MemoryClaimStore(), MemoryDocumentStore()
+    claims.add(Claim("", "kim", "영업팀", "meal", 50_000, "r-1", False, ""))
+    ApprovalService(claims, MemoryNotifier(), SAMPLE_ORG).decide(
+        "EX-0001", 1, "approve", actor="lee", role="team_lead", dept="영업팀"
+    )
+    documents = DocumentService(store, MemoryAuditLog(), InlineJobQueue())
+    recover_when_ready(claims, documents, Org(LatePeople()))
+    made = store.get("DOC-0001")
+    assert made is not None and made.claim.name("lee") == "이서연"

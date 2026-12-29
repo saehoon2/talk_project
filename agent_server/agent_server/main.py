@@ -5,6 +5,8 @@
 
 import logging
 import os
+import threading
+import time
 from pathlib import Path
 
 import httpx
@@ -29,9 +31,10 @@ from agent_server.core.llm.traced import TracedLLM
 from agent_server.core.notify import Notifier
 from agent_server.core.tracing import LangfuseTracer
 from agent_server.notifier_http import HttpNotifier
+from agent_server.people_http import HttpPeople
 from agent_server.pg_store import PostgresAuditLog, PostgresPendingStore
 from agent_server.slices.approval import tools as approval
-from agent_server.slices.approval.org import SAMPLE_ORG, Org
+from agent_server.slices.approval.org import SAMPLE_ORG, Org, PeopleError
 from agent_server.slices.approval.pg_store import PostgresClaimStore
 from agent_server.slices.approval.store import Claim, ClaimStore, HistoryEntry, MemoryClaimStore
 from agent_server.slices.approval.workflow import FINAL, ApprovalService, OnFinal
@@ -63,6 +66,7 @@ from agent_server.slices.policy_qa.search import (
 from agent_server.work_api import create_work_router
 
 log = logging.getLogger("uvicorn.error")  # 서버를 켠 터미널에 보이게
+RECOVERY_TRIES, RECOVERY_WAIT = 30, 10.0  # 빠진 문서를 만들기 전에 인증 서버를 5분까지 기다린다
 
 
 def build_app() -> FastAPI:
@@ -94,7 +98,7 @@ def build_app() -> FastAPI:
         httpx.Client(base_url=message_url, timeout=httpx.Timeout(5.0, connect=3.0)), notify_key
     )
 
-    org = SAMPLE_ORG
+    org = build_org(notify_key)
     receipts = build_receipts()
 
     def find_scan(claim: DecidedClaim) -> Scan | None:
@@ -103,7 +107,8 @@ def build_app() -> FastAPI:
 
     documents = DocumentService(documents_store, audit, ThreadJobQueue(), find_scan)
     on_final = document_hook(documents, org)
-    recover_documents(claims, documents, on_final)
+    recovery = (claims, documents, org)
+    threading.Thread(target=recover_when_ready, args=recovery, daemon=True).start()
     registry = build_registry(notifier, claims, index, receipts, org, on_final)
     harness = Harness(registry, audit)
     counter = build_counter()
@@ -177,6 +182,28 @@ def recover_documents(claims: ClaimStore, documents: DocumentService, on_final: 
                 on_final(decided[claim_no], history)
     except psycopg.Error as exc:
         log.warning("빠진 결재 문서를 확인하지 못했습니다 (%s)", exc)
+
+
+def recover_when_ready(claims: ClaimStore, documents: DocumentService, org: Org) -> None:
+    """문서에는 이름이 들어가고 나중에 고칠 수 없다. 인증 서버가 켜질 때까지 기다렸다 만든다."""
+    for _ in range(RECOVERY_TRIES):
+        try:
+            org.name("")
+        except PeopleError:
+            time.sleep(RECOVERY_WAIT)
+            continue
+        return recover_documents(claims, documents, document_hook(documents, org))
+    log.warning("직원 정보를 얻지 못해 빠진 결재 문서를 확인하지 못했습니다")
+
+
+def build_org(service_key: str) -> Org:
+    """직원 정보는 인증 서버에서 가져온다. 서버끼리 쓰는 열쇠가 없으면 연습용 직원을 쓴다."""
+    if not service_key:
+        log.warning("HTK_NOTIFY_KEY가 없어 연습용 직원 정보로 켭니다")
+        return SAMPLE_ORG
+    url = os.environ.get("HTK_AUTH_URL", "http://127.0.0.1:8001")
+    http = httpx.Client(base_url=url, timeout=httpx.Timeout(5.0, connect=3.0))
+    return Org(HttpPeople(http, service_key))
 
 
 def build_counter() -> Counter:

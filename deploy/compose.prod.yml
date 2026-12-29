@@ -43,6 +43,7 @@ services:
     <<: *app
     command: ["uvicorn", "--factory", "agent_server.main:build_app", "--host", "0.0.0.0", "--port", "8003", "--proxy-headers", "--forwarded-allow-ips", "*"]
     environment:
+      HTK_AUTH_URL: http://auth:8001
       HTK_MESSAGE_URL: http://message:8002
       HTK_RECEIPT_DIR: /app/receipts
     volumes:

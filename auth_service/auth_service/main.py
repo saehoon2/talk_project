@@ -32,4 +32,5 @@ def build_app() -> FastAPI:
         seed_demo_users(users)
         refresh = MemoryRefreshStore()
 
-    return create_app(AuthService(users, private_key, refresh), public_key)
+    service_key = os.environ.get("HTK_NOTIFY_KEY", "")  # 비어 있으면 /staff는 닫힌다
+    return create_app(AuthService(users, private_key, refresh), public_key, service_key)
